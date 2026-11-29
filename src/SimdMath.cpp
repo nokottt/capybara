@@ -73,27 +73,33 @@ bool SimdMath::isQuadZeroed(cocos2d::ccV3F_C4B_T2F_Quad const& q) {
 	       (q.br.vertices.x == 0.f) & (q.br.vertices.y == 0.f);
 }
 
+#if CAPYBARA_X86_SIMD
+#if defined(__clang__)
+__attribute__((target("avx2")))
+#endif
+static void avx2StreamCopy(uint8_t* d, uint8_t const* s, size_t byteCount) {
+	size_t i = 0;
+	for (; i + 128 <= byteCount; i += 128) {
+		__m256i v0 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i));
+		__m256i v1 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i + 32));
+		__m256i v2 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i + 64));
+		__m256i v3 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i + 96));
+		_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i), v0);
+		_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i + 32), v1);
+		_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i + 64), v2);
+		_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i + 96), v3);
+	}
+	if (i < byteCount) {
+		std::memcpy(d + i, s + i, byteCount - i);
+	}
+	_mm_sfence();
+}
+#endif
+
 void SimdMath::fastCopyQuads(void* dst, void const* src, size_t byteCount) {
 #if CAPYBARA_X86_SIMD
 	if (Settings::useSimdParticles() && hasAVX2() && byteCount >= 256 && (reinterpret_cast<uintptr_t>(dst) & 31u) == 0) {
-		auto* d = static_cast<uint8_t*>(dst);
-		auto const* s = static_cast<uint8_t const*>(src);
-		size_t i = 0;
-		// Stream-write directly to Write-Combined persistent mapped VRAM via 256-bit AVX2 non-temporal stores!
-		for (; i + 128 <= byteCount; i += 128) {
-			__m256i v0 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i));
-			__m256i v1 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i + 32));
-			__m256i v2 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i + 64));
-			__m256i v3 = _mm256_loadu_si256(reinterpret_cast<__m256i const*>(s + i + 96));
-			_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i), v0);
-			_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i + 32), v1);
-			_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i + 64), v2);
-			_mm256_stream_si256(reinterpret_cast<__m256i*>(d + i + 96), v3);
-		}
-		if (i < byteCount) {
-			std::memcpy(d + i, s + i, byteCount - i);
-		}
-		_mm_sfence();
+		avx2StreamCopy(static_cast<uint8_t*>(dst), static_cast<uint8_t const*>(src), byteCount);
 		return;
 	}
 #endif
