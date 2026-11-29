@@ -35,19 +35,20 @@ private:
 
 	void onTabBtn(cocos2d::CCObject* sender);
 	void onToggleGpuRing(cocos2d::CCObject* sender);
+	void onToggleGpuInstancing(cocos2d::CCObject* sender);
+	void onToggleCpuMT(cocos2d::CCObject* sender);
 	void onToggleBatchFastDraw(cocos2d::CCObject* sender);
-	void onToggleMvpCache(cocos2d::CCObject* sender);
 	void onToggleFastZSort(cocos2d::CCObject* sender);
-	void onToggleBatchFast(cocos2d::CCObject* sender);
-	void onToggleInvisibleCull(cocos2d::CCObject* sender);
 	void onToggleParticleCull(cocos2d::CCObject* sender);
 	void onToggleSimd(cocos2d::CCObject* sender);
-	void onToggleRedundantSkip(cocos2d::CCObject* sender);
+	void onToggleBgDynamicFps(cocos2d::CCObject* sender);
 	void onToggleProfiler(cocos2d::CCObject* sender);
 	void onToggleCompact(cocos2d::CCObject* sender);
+	void onCycleObsPacer(cocos2d::CCObject* sender);
 	void onCycleParticleScale(cocos2d::CCObject* sender);
 	void onCycleRcas(cocos2d::CCObject* sender);
 	void onCycleAniso(cocos2d::CCObject* sender);
+	void onAutoTune(cocos2d::CCObject* sender);
 	void onResetDefaults(cocos2d::CCObject* sender);
 	void onRunStressBench(cocos2d::CCObject* sender);
 	void onRunLevelBench(cocos2d::CCObject* sender);
@@ -60,6 +61,7 @@ private:
 	std::array<cocos2d::CCNode*, 3> m_pages{};
 	std::array<ButtonSprite*, 3> m_tabSprites{};
 
+	cocos2d::CCLabelBMFont* m_obsPacerLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_particleScaleLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_rcasLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_anisoLabel = nullptr;

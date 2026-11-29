@@ -1,7 +1,9 @@
 #include "GLAccelerator.hpp"
 #include "Config.hpp"
+#include "HardwareRouter.hpp"
 #include "Profiler.hpp"
 #include "SimdMath.hpp"
+#include "WorkerPool.hpp"
 
 #include <cstring>
 
@@ -57,6 +59,10 @@ GLAccelerator& GLAccelerator::get() {
 	return instance;
 }
 
+bool GLAccelerator::isPersistentActive() const {
+	return Settings::useGpuRing() && m_mode == GLBackendMode::PersistentRingGL44 && m_mappedBase != nullptr && m_ringVBO != 0;
+}
+
 const char* GLAccelerator::backendName() const {
 	switch (m_mode) {
 		case GLBackendMode::PersistentRingGL44: return "GL4.4 Ring";
@@ -71,12 +77,9 @@ void GLAccelerator::ensureInitialized() {
 		return;
 	}
 
-	if (auto* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) {
-		m_gpuRenderer = r;
-	}
-	if (auto* v = reinterpret_cast<const char*>(glGetString(GL_VERSION))) {
-		m_glVersion = v;
-	}
+	HardwareRouter::get().detectGL();
+	m_gpuRenderer = HardwareRouter::get().gpuRenderer();
+	m_glVersion = HardwareRouter::get().glVersion();
 
 #ifdef GEODE_IS_WINDOWS
 	fnBufferStorage = loadGLProc<PFN_glBufferStorage>("glBufferStorage");
@@ -100,14 +103,6 @@ void GLAccelerator::ensureInitialized() {
 				void* ptr = fnMapBufferRange(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(TOTAL_BYTES), flags);
 				if (ptr != nullptr && glGetError() == GL_NO_ERROR) {
 					m_mappedBase = static_cast<uint8_t*>(ptr);
-
-					glGenVertexArrays(1, &m_ringVAO);
-					ccGLBindVAO(m_ringVAO);
-					glBindBuffer(GL_ARRAY_BUFFER, m_ringVBO);
-					glEnableVertexAttribArray(kCCVertexAttrib_Position);
-					glEnableVertexAttribArray(kCCVertexAttrib_Color);
-					glEnableVertexAttribArray(kCCVertexAttrib_TexCoords);
-					ccGLBindVAO(0);
 					glBindBuffer(GL_ARRAY_BUFFER, 0);
 
 					m_mode = GLBackendMode::PersistentRingGL44;
@@ -129,6 +124,7 @@ void GLAccelerator::ensureInitialized() {
 }
 
 void GLAccelerator::beginFrame() {
+	m_frameCounter++;
 	if (m_mode != GLBackendMode::PersistentRingGL44) {
 		return;
 	}
@@ -162,23 +158,54 @@ void GLAccelerator::endFrame() {
 #endif
 }
 
+bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas) {
+	// Static atlases (UI text, static layers) upload ONCE via stock VBO and stay clean (0 bytes/frame!).
+	// Dynamic atlases (dirty 2+ frames within 4 frames) stream through our zero-stall Persistent Ring!
+	const uintptr_t key = reinterpret_cast<uintptr_t>(atlas);
+	const size_t hashIdx = ((key >> 4) ^ (key >> 12)) & (TRACK_SLOTS - 1u);
+	auto& entry = m_atlasTrack[hashIdx];
+
+	if (entry.ptr == key) {
+		if (entry.lastDirtyFrame == m_frameCounter) {
+			return entry.streak >= 2u;
+		}
+		if (m_frameCounter - entry.lastDirtyFrame <= 4u) {
+			entry.streak = (entry.streak < 100u) ? (entry.streak + 1u) : 100u;
+		} else {
+			entry.streak = 1u;
+		}
+		entry.lastDirtyFrame = m_frameCounter;
+		return entry.streak >= 2u;
+	}
+
+	entry.ptr = key;
+	entry.lastDirtyFrame = m_frameCounter;
+	entry.streak = 1u;
+	return false;
+}
+
 bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned int start) {
 	if (!Settings::useGpuRing()) {
 		return false;
 	}
 	ensureInitialized();
 
-	if (m_mode != GLBackendMode::PersistentRingGL44 || !m_mappedBase || m_ringVAO == 0) {
+	if (m_mode != GLBackendMode::PersistentRingGL44 || !m_mappedBase || m_ringVBO == 0) {
 		return false;
 	}
 
-	if (!atlas || !atlas->m_bDirty || n < 16) {
+	if (!atlas || !atlas->m_bDirty || n < 32 || n > 16383) {
 		return false;
 	}
 	if (!atlas->m_pQuads || !atlas->m_pTexture || atlas->m_pBuffersVBO[1] == 0) {
 		return false;
 	}
 	if (start + n > atlas->m_uCapacity || n > atlas->m_uCapacity) {
+		return false;
+	}
+
+	// Let one-shot static atlases populate their native VBO once and clear m_bDirty
+	if (!isDynamicAtlas(atlas)) {
 		return false;
 	}
 
@@ -191,11 +218,25 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 	}
 
 	const size_t globalByteOffset = m_frameIdx * SLOT_BYTES + alignedOffset;
-	SimdMath::fastCopyQuads(m_mappedBase + globalByteOffset, atlas->m_pQuads + start, bytesNeeded);
+	uint8_t* dstBase = m_mappedBase + globalByteOffset;
+	auto const* srcBase = reinterpret_cast<uint8_t const*>(atlas->m_pQuads + start);
+
+	// Multi-threaded AVX2 non-temporal VRAM streaming for large dynamic batches (>= 1024 quads)
+	if (n >= 1024u && Settings::useCpuMultiThread()) {
+		WorkerPool::get().parallelFor(n, 512u, [&](size_t begin, size_t end, uint32_t) {
+			const size_t byteOff = begin * quadSize;
+			const size_t byteLen = (end - begin) * quadSize;
+			SimdMath::fastCopyQuads(dstBase + byteOff, srcBase + byteOff, byteLen);
+		});
+	} else {
+		SimdMath::fastCopyQuads(dstBase, srcBase, bytesNeeded);
+	}
 	m_slotOffset = alignedOffset + bytesNeeded;
 
+	// GD on Windows runs with CC_TEXTURE_ATLAS_USE_VAO == 0 (default VAO 0).
+	// Always sync Cocos2d-x vertex attrib flags and unbind BOTH VBO and EBO after drawing!
+	ccGLEnableVertexAttribs(kCCVertexAttribFlag_PosColorTex);
 	ccGLBindTexture2D(atlas->m_pTexture->getName());
-	ccGLBindVAO(m_ringVAO);
 
 	glBindBuffer(GL_ARRAY_BUFFER, m_ringVBO);
 	constexpr GLsizei stride = static_cast<GLsizei>(sizeof(ccV3F_C4B_T2F));
@@ -217,7 +258,66 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, atlas->m_pBuffersVBO[1]);
 	glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(n * 6), GL_UNSIGNED_SHORT, nullptr);
 
-	ccGLBindVAO(0);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+	Profiler::get().incGpuRingUpload();
+	return true;
+}
+
+bool GLAccelerator::tryDrawParticleQuads(CCParticleSystemQuad* ps) {
+	if (!isPersistentActive() || !ps) {
+		return false;
+	}
+	if (ps->m_pBatchNode != nullptr || !ps->m_pQuads || !ps->m_pTexture || !ps->m_pShaderProgram) {
+		return false;
+	}
+	const unsigned int count = ps->m_uParticleIdx;
+	if (count == 0 || count > 16383u || ps->m_pBuffersVBO[1] == 0) {
+		return false;
+	}
+
+	constexpr size_t quadSize = sizeof(ccV3F_C4B_T2F_Quad);
+	const size_t bytesNeeded = static_cast<size_t>(count) * quadSize;
+	const size_t alignedOffset = (m_slotOffset + 63u) & ~63u;
+	if (alignedOffset + bytesNeeded > SLOT_BYTES) {
+		return false;
+	}
+
+	const size_t globalByteOffset = m_frameIdx * SLOT_BYTES + alignedOffset;
+	SimdMath::fastCopyQuads(m_mappedBase + globalByteOffset, ps->m_pQuads, bytesNeeded);
+	m_slotOffset = alignedOffset + bytesNeeded;
+
+	ccGLEnable(ps->m_eGLServerState);
+	ps->m_pShaderProgram->use();
+	ps->m_pShaderProgram->setUniformsForBuiltins();
+
+	ccGLBindTexture2D(ps->m_pTexture->getName());
+	ccGLBlendFunc(ps->m_tBlendFunc.src, ps->m_tBlendFunc.dst);
+	ccGLEnableVertexAttribs(kCCVertexAttribFlag_PosColorTex);
+
+	glBindBuffer(GL_ARRAY_BUFFER, m_ringVBO);
+	constexpr GLsizei stride = static_cast<GLsizei>(sizeof(ccV3F_C4B_T2F));
+	const auto basePtr = static_cast<uintptr_t>(globalByteOffset);
+
+	glVertexAttribPointer(
+		kCCVertexAttrib_Position, 3, GL_FLOAT, GL_FALSE, stride,
+		reinterpret_cast<const void*>(basePtr + offsetof(ccV3F_C4B_T2F, vertices))
+	);
+	glVertexAttribPointer(
+		kCCVertexAttrib_Color, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+		reinterpret_cast<const void*>(basePtr + offsetof(ccV3F_C4B_T2F, colors))
+	);
+	glVertexAttribPointer(
+		kCCVertexAttrib_TexCoords, 2, GL_FLOAT, GL_FALSE, stride,
+		reinterpret_cast<const void*>(basePtr + offsetof(ccV3F_C4B_T2F, texCoords))
+	);
+
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ps->m_pBuffersVBO[1]);
+	glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(count * 6), GL_UNSIGNED_SHORT, nullptr);
+
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
 	Profiler::get().incGpuRingUpload();
 	return true;
@@ -232,7 +332,7 @@ void GLAccelerator::tryOrphanAtlas(CCTextureAtlas* atlas) {
 	if (m_mode != GLBackendMode::OrphaningFallback || !atlas || !atlas->m_bDirty) {
 		return;
 	}
-	if (atlas->m_pBuffersVBO[0] == 0 || atlas->m_uCapacity < 16) {
+	if (atlas->m_pBuffersVBO[0] == 0 || atlas->m_uCapacity < 32) {
 		return;
 	}
 

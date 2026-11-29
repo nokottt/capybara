@@ -1,11 +1,9 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCDirector.hpp>
-#include <Geode/modify/CCGLProgram.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCParticleSystem.hpp>
 #include <Geode/modify/CCParticleSystemQuad.hpp>
-#include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCSpriteBatchNode.hpp>
 #include <Geode/modify/CCTextureAtlas.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -13,15 +11,20 @@
 #include <Geode/modify/OptionsLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/ShaderLayer.hpp>
 
 #include "Benchmark.hpp"
 #include "CapybaraPopup.hpp"
 #include "Config.hpp"
 #include "EngineSurgery.hpp"
+#include "FramePacer.hpp"
 #include "GLAccelerator.hpp"
+#include "GpuInstancer.hpp"
 #include "GraphicsPipeline.hpp"
+#include "HardwareRouter.hpp"
 #include "Profiler.hpp"
 #include "SimdMath.hpp"
+#include "WorkerPool.hpp"
 
 using namespace geode::prelude;
 using namespace capybara;
@@ -29,7 +32,8 @@ using namespace capybara;
 $execute {
 	Settings::init();
 	SimdMath::detect();
-	log::info("[Capybara] v0.3.0 initialized (CPU SIMD: {}).", SimdMath::simdName());
+	FramePacer::get().init();
+	log::info("[Capybara] v0.5.0 Hybrid Engine initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 // =====================================================================
@@ -122,40 +126,41 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 };
 
 // =====================================================================
-// 2. Frame Lifecycle, GPU Ring Sync, MVP Cache Reset & FidelityFX RCAS
+// 2. Frame Lifecycle, GPU Rings, FidelityFX RCAS & OBS Frame Pacer
 // =====================================================================
 class $modify(CapybaraDirector, CCDirector) {
 	void drawScene() {
 		Profiler::get().beginFrame();
-		EngineSurgery::get().invalidateMvpCache();
+		HardwareRouter::get().detectGL();
 		GLAccelerator::get().beginFrame();
+		GpuInstancer::get().beginFrame();
 
 		CCDirector::drawScene();
 
 		GraphicsPipeline::get().applyPostProcess();
+		GpuInstancer::get().endFrame();
 		GLAccelerator::get().endFrame();
 		Profiler::get().endFrame();
+		FramePacer::get().paceFrame();
 	}
 };
 
 // =====================================================================
-// 3. Cocos2d-x Core Surgery: Shader MVP Cache & O(N log N) Stable Z-Sort
+// 3. Manager-Level Cocos2d-x Surgery (Zero Per-Sprite TulipHook Overhead!)
 // =====================================================================
-class $modify(CapybaraGLProgram, CCGLProgram) {
-	void setUniformsForBuiltins() {
-		if (EngineSurgery::get().trySkipMvpUpload(this)) {
-			return;
-		}
-		CCGLProgram::setUniformsForBuiltins();
-	}
-};
-
 class $modify(CapybaraNode, CCNode) {
 	void sortAllChildren() {
 		if (EngineSurgery::get().tryFastStableSort(this)) {
 			return;
 		}
 		CCNode::sortAllChildren();
+	}
+};
+
+class $modify(CapybaraShaderLayer, ShaderLayer) {
+	void visit() {
+		ScopedTimer t(&Profiler::addShaders);
+		ShaderLayer::visit();
 	}
 };
 
@@ -208,7 +213,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 };
 
 // =====================================================================
-// 5. Empty Batch Fast-Path + Devirtualized Prefetch Batch Traverse
+// 5. Empty Batch Fast-Path + Multi-Threaded Fast Batch Dirty Scan
 // =====================================================================
 class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 	void draw() {
@@ -228,7 +233,7 @@ class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 };
 
 // =====================================================================
-// 6. TextureAtlas GPU Ring Buffer, Buffer Orphaning & Anisotropic Filter
+// 6. TextureAtlas Dynamic GPU Ring Buffer, Buffer Orphaning & Anisotropy
 // =====================================================================
 class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 	void drawNumberOfQuads(unsigned int n, unsigned int start) {
@@ -252,37 +257,7 @@ class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 };
 
 // =====================================================================
-// 7. Zero-Alpha Culling & Redundant Opacity Skip (100% Zero-LDM)
-// =====================================================================
-class $modify(CapybaraSprite, CCSprite) {
-	void setOpacity(GLubyte opacity) {
-		if (Settings::useRedundantStateSkip() && m_pobBatchNode != nullptr && !m_bHasChildren) {
-			if (_realOpacity == opacity && _displayedOpacity == opacity && !m_bDirty) {
-				return;
-			}
-		}
-		CCSprite::setOpacity(opacity);
-	}
-
-	void updateTransform() {
-		if (Settings::useInvisibleCull() && m_pobBatchNode != nullptr && !m_bHasChildren) {
-			const bool hidden = !m_bVisible || m_bShouldBeHidden || m_bDontDraw || (_displayedOpacity == 0);
-			if (hidden && m_pobTextureAtlas && m_pobTextureAtlas->m_pQuads && m_uAtlasIndex < m_pobTextureAtlas->m_uCapacity) {
-				if (SimdMath::isQuadZeroed(m_pobTextureAtlas->m_pQuads[m_uAtlasIndex])) {
-					m_bDirty = false;
-					m_bRecursiveDirty = false;
-					Profiler::get().incCulledSprite();
-					return;
-				}
-			}
-		}
-
-		CCSprite::updateTransform();
-	}
-};
-
-// =====================================================================
-// 8. Smart Particle System Culling & Optional Density Scaling
+// 7. Hybrid GPU Instanced / Persistent Ring Particles + Smart Culling
 // =====================================================================
 class $modify(CapybaraParticleSystem, CCParticleSystem) {
 	bool initWithTotalParticles(unsigned int numberOfParticles, bool noRotation) {
@@ -299,11 +274,7 @@ class $modify(CapybaraParticleSystem, CCParticleSystem) {
 
 	void update(float dt) {
 		if (Settings::useParticleCull()) {
-			if (!m_bIsActive && m_uParticleCount == 0) {
-				Profiler::get().incCulledParticle();
-				return;
-			}
-			if (!m_bVisible && m_uParticleCount == 0) {
+			if ((!m_bIsActive || !m_bVisible) && m_uParticleCount == 0) {
 				Profiler::get().incCulledParticle();
 				return;
 			}
@@ -315,6 +286,21 @@ class $modify(CapybaraParticleSystem, CCParticleSystem) {
 };
 
 class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
+	struct Fields {
+		bool skippedPostStep = false;
+	};
+
+	void postStep() {
+		// Skip synchronous glBufferSubData stall when our GPU Instancer or Persistent Ring will draw this emitter
+		if (m_pBatchNode == nullptr && m_uParticleIdx <= 16383u &&
+		    (GLAccelerator::get().isPersistentActive() || (Settings::useGpuInstancing() && GpuInstancer::get().isReady()))) {
+			m_fields->skippedPostStep = true;
+			return;
+		}
+		m_fields->skippedPostStep = false;
+		CCParticleSystemQuad::postStep();
+	}
+
 	void draw() {
 		if (Settings::useParticleCull()) {
 			if (!m_bVisible || m_uParticleCount == 0 || m_uOpacity == 0) {
@@ -324,6 +310,22 @@ class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
 		}
 
 		ScopedTimer t(&Profiler::addParticleDraw);
+
+		// Path 1: GPU Vertex-Shader Instancing (32B/particle, sin/cos & quad expansion on GPU!)
+		if (GpuInstancer::get().tryDrawParticles(this)) {
+			return;
+		}
+
+		// Path 2: OpenGL 4.4 Persistent Mapped VRAM Ring (zero glBufferSubData stall!)
+		if (GLAccelerator::get().tryDrawParticleQuads(this)) {
+			return;
+		}
+
+		// Path 3: 100% safe vanilla fallback (ensure native VBO is uploaded if postStep was skipped!)
+		if (m_fields->skippedPostStep) {
+			m_fields->skippedPostStep = false;
+			CCParticleSystemQuad::postStep();
+		}
 		CCParticleSystemQuad::draw();
 	}
 };

@@ -2,7 +2,7 @@
 #include "Benchmark.hpp"
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
-#include "SimdMath.hpp"
+#include "HardwareRouter.hpp"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -45,16 +45,17 @@ void Profiler::beginFrame() {
 	lerp(m_smooth.batchDrawMs, m_cur.batchDrawMs);
 	lerp(m_smooth.particleUpdateMs, m_cur.particleUpdateMs);
 	lerp(m_smooth.particleDrawMs, m_cur.particleDrawMs);
+	lerp(m_smooth.shadersMs, m_cur.shadersMs);
 
 	m_smooth.drawCalls = m_cur.drawCalls;
 	m_smooth.quadsDrawn = m_cur.quadsDrawn;
 	m_smooth.culledBatches = m_cur.culledBatches;
-	m_smooth.culledSprites = m_cur.culledSprites;
 	m_smooth.culledParticles = m_cur.culledParticles;
 	m_smooth.gpuRingUploads = m_cur.gpuRingUploads;
 	m_smooth.gpuOrphanUploads = m_cur.gpuOrphanUploads;
+	m_smooth.gpuInstanced = m_cur.gpuInstanced;
 	m_smooth.skippedVirt = m_cur.skippedVirt;
-	m_smooth.skippedMvp = m_cur.skippedMvp;
+	m_smooth.mtJobs = m_cur.mtJobs;
 
 	if (m_cur.frameMs > 0.0 && m_cur.frameMs < 1000.0) {
 		BenchmarkManager::get().recordFrameSample(FrameSample{
@@ -65,6 +66,7 @@ void Profiler::beginFrame() {
 			m_cur.visibilityMs,
 			m_cur.batchDrawMs,
 			m_cur.particleUpdateMs + m_cur.particleDrawMs,
+			m_cur.shadersMs,
 			m_cur.drawCalls,
 			m_cur.quadsDrawn
 		});
@@ -85,7 +87,7 @@ void Profiler::endFrame() {
 
 	auto now = Clock::now();
 	double elapsedMs = std::chrono::duration<double, std::milli>(now - m_lastHudUpdate).count();
-	if (elapsedMs >= 180.0) {
+	if (elapsedMs >= 160.0) {
 		m_lastHudUpdate = now;
 		updateOverlayText();
 	}
@@ -99,17 +101,21 @@ void Profiler::attachOverlay(CCNode* parent) {
 
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-	m_overlayBg = CCLayerColor::create(ccc4(10, 14, 22, 175), 205.f, 118.f);
+	m_overlayBg = CCLayerColor::create(ccc4(10, 14, 22, 185), 228.f, 168.f);
 	m_overlayBg->setID("capybara-profiler-overlay"_spr);
 	m_overlayBg->setZOrder(99999);
-	m_overlayBg->setPosition({ 6.f, winSize.height - 124.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 174.f });
 	m_overlayBg->setVisible(Settings::profilerOverlay.load(std::memory_order_relaxed));
 
-	m_overlayLabel = CCLabelBMFont::create("Capybara v0.1 [F8/F9]", "chatFont.fnt");
+	m_overlayLabel = CCLabelBMFont::create("Capybara v0.5 [F8/F9/F10]", "chatFont.fnt");
 	m_overlayLabel->setAnchorPoint({ 0.f, 1.f });
-	m_overlayLabel->setPosition({ 6.f, 114.f });
-	m_overlayLabel->setScale(0.46f);
+	m_overlayLabel->setPosition({ 6.f, 164.f });
+	m_overlayLabel->setScale(0.45f);
 	m_overlayBg->addChild(m_overlayLabel);
+
+	m_graphNode = CCDrawNode::create();
+	m_graphNode->setPosition({ 6.f, 5.f });
+	m_overlayBg->addChild(m_graphNode, 2);
 
 	parent->addChild(m_overlayBg);
 	m_lastHudUpdate = Clock::now();
@@ -119,6 +125,7 @@ void Profiler::attachOverlay(CCNode* parent) {
 void Profiler::detachOverlay() {
 	m_overlayBg = nullptr;
 	m_overlayLabel = nullptr;
+	m_graphNode = nullptr;
 }
 
 void Profiler::toggleOverlay() {
@@ -129,6 +136,46 @@ void Profiler::toggleOverlay() {
 		if (next) {
 			updateOverlayText();
 		}
+	}
+}
+
+void Profiler::redrawFrametimeGraph() {
+	if (!m_graphNode) {
+		return;
+	}
+	m_graphNode->clear();
+
+	constexpr float graphW = 216.f;
+	constexpr float graphH = 26.f;
+	constexpr float maxMs = 33.33f; // 30 FPS ceiling on graph
+
+	// Subtle graph background + 16.67ms (60 FPS) reference line
+	CCPoint bgVerts[4] = {
+		{ 0.f, 0.f }, { graphW, 0.f }, { graphW, graphH }, { 0.f, graphH }
+	};
+	m_graphNode->drawPolygon(bgVerts, 4, ccc4f(0.03f, 0.05f, 0.09f, 0.85f), 0.5f, ccc4f(0.25f, 0.35f, 0.50f, 0.5f));
+	m_graphNode->drawSegment({ 0.f, graphH * 0.5f }, { graphW, graphH * 0.5f }, 0.4f, ccc4f(0.95f, 0.85f, 0.25f, 0.4f));
+
+	if (m_historyCount == 0) {
+		return;
+	}
+
+	constexpr size_t kBars = 72;
+	const size_t count = std::min(m_historyCount, kBars);
+	const float barStep = graphW / static_cast<float>(kBars);
+
+	for (size_t i = 0; i < count; ++i) {
+		size_t idx = (m_historyPos + HISTORY_SIZE - count + i) % HISTORY_SIZE;
+		double ms = m_frameHistory[idx];
+		float norm = static_cast<float>(std::clamp(ms / maxMs, 0.04, 1.0));
+		float h = norm * (graphH - 2.f);
+		float x = static_cast<float>(kBars - count + i) * barStep + 1.f;
+
+		ccColor4F col = (ms <= 9.0)
+			? ccc4f(0.22f, 0.92f, 0.48f, 0.95f)
+			: (ms <= 17.2 ? ccc4f(0.98f, 0.82f, 0.22f, 0.95f) : ccc4f(0.98f, 0.28f, 0.28f, 0.95f));
+
+		m_graphNode->drawSegment({ x, 1.f }, { x, 1.f + h }, 1.0f, col);
 	}
 }
 
@@ -155,19 +202,22 @@ void Profiler::updateOverlayText() {
 		}
 	}
 
-	const char* backend = GLAccelerator::get().backendName();
+	const char* tier = HardwareRouter::get().tierName();
 	const bool compact = Settings::profilerCompact.load(std::memory_order_relaxed);
 	const bool benching = BenchmarkManager::get().isLevelBenchActive();
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
 
 	std::string header = benching
-		? fmt::format("REC BENCH {:.1f}s [F10] | {}", BenchmarkManager::get().levelBenchRemainingSec(), backend)
-		: fmt::format("Capybara v0.3 [F8/F9/F10] | {}", backend);
+		? fmt::format("REC BENCH {:.1f}s [F10] | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
+		: fmt::format("Capybara v0.5 [F8/F9/F10] | {}", tier);
 
 	if (compact) {
-		m_overlayBg->setContentSize({ 200.f, 38.f });
+		m_overlayBg->setContentSize({ 206.f, 38.f });
 		m_overlayBg->setPosition({ 6.f, winSize.height - 44.f });
 		m_overlayLabel->setPosition({ 6.f, 34.f });
+		if (m_graphNode) {
+			m_graphNode->setVisible(false);
+		}
 
 		std::string text = fmt::format(
 			"{}\n"
@@ -178,9 +228,13 @@ void Profiler::updateOverlayText() {
 		return;
 	}
 
-	m_overlayBg->setContentSize({ 220.f, 130.f });
-	m_overlayBg->setPosition({ 6.f, winSize.height - 136.f });
-	m_overlayLabel->setPosition({ 6.f, 126.f });
+	m_overlayBg->setContentSize({ 228.f, 168.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 174.f });
+	m_overlayLabel->setPosition({ 6.f, 164.f });
+	if (m_graphNode) {
+		m_graphNode->setVisible(true);
+		redrawFrametimeGraph();
+	}
 
 	std::string text = fmt::format(
 		"{}\n"
@@ -188,18 +242,17 @@ void Profiler::updateOverlayText() {
 		"Draws: {} | Quads: {}\n"
 		"Update: {:.2f}ms | Move: {:.2f}ms\n"
 		"Area: {:.2f}ms | Vis: {:.2f}ms\n"
-		"Batch: {:.2f}ms | Part: {:.2f}/{:.2f}ms\n"
-		"Cull B/S/P: {}/{}/{} | Ring: {}\n"
-		"SkipVirt: {} | SkipMVP: {}",
+		"Batch: {:.2f}ms | Shaders: {:.2f}ms\n"
+		"Part: {:.2f}/{:.2f}ms | GpuInst: {}\n"
+		"Ring: {} | SkipVirt: {} | MTJobs: {}",
 		header,
 		fps, onePercentLow, avgMs,
 		m_smooth.drawCalls, m_smooth.quadsDrawn,
 		m_smooth.gameUpdateMs, m_smooth.moveActionsMs,
 		m_smooth.areaActionsMs, m_smooth.visibilityMs,
-		m_smooth.batchDrawMs, m_smooth.particleUpdateMs, m_smooth.particleDrawMs,
-		m_smooth.culledBatches, m_smooth.culledSprites, m_smooth.culledParticles,
-		m_smooth.gpuRingUploads,
-		m_smooth.skippedVirt, m_smooth.skippedMvp
+		m_smooth.batchDrawMs, m_smooth.shadersMs,
+		m_smooth.particleUpdateMs, m_smooth.particleDrawMs, m_smooth.gpuInstanced,
+		m_smooth.gpuRingUploads, m_smooth.skippedVirt, m_smooth.mtJobs
 	);
 
 	m_overlayLabel->setString(text.c_str());

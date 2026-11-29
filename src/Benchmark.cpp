@@ -1,7 +1,9 @@
 #include "Benchmark.hpp"
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
+#include "HardwareRouter.hpp"
 #include "SimdMath.hpp"
+#include "WorkerPool.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -86,20 +88,20 @@ protected:
 			}
 		}
 
-		// Create 12 active particle systems + 36 sleeping systems
-		for (int i = 0; i < 12; ++i) {
-			auto* ps = CCParticleSystemQuad::createWithTotalParticles(120, false);
+		// Create 20 heavy active particle systems (240 particles each -> tests GPU Instancing!) + 36 sleeping systems
+		for (int i = 0; i < 20; ++i) {
+			auto* ps = CCParticleSystemQuad::createWithTotalParticles(240, false);
 			if (ps) {
 				if (tex) ps->setTexture(tex);
 				ps->setDuration(-1.f);
-				ps->setLife(1.2f);
-				ps->setEmissionRate(80.f);
+				ps->setLife(1.4f);
+				ps->setEmissionRate(160.f);
 				ps->setStartSize(10.f);
 				ps->setEndSize(2.f);
-				ps->setSpeed(60.f);
+				ps->setSpeed(65.f);
 				ps->setPosition({
-					winSize.width * (0.15f + 0.7f * (static_cast<float>(i % 6) / 5.f)),
-					winSize.height * (0.3f + 0.4f * static_cast<float>(i / 6))
+					winSize.width * (0.12f + 0.76f * (static_cast<float>(i % 5) / 4.f)),
+					winSize.height * (0.22f + 0.56f * (static_cast<float>(i / 5) / 3.f))
 				});
 				this->addChild(ps, 2);
 				m_particles.push_back(ps);
@@ -246,11 +248,12 @@ protected:
 		);
 
 		auto& gl = GLAccelerator::get();
+		auto& hw = HardwareRouter::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.3.0 A/B Stress Benchmark ===\n"
+			"=== Capybara v0.5.0 Hybrid A/B Stress Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
-			"Backend: {} | CPU SIMD: {}\n"
-			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 12 active + 36 idle particles\n\n"
+			"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
+			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
 			"[STOCK GD (OFF)] Frames: {}\n"
 			"  Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Frame: {:.2f} ms\n"
 			"  BatchDraw: {:.2f} ms | Particles: {:.2f} ms | Draws: {:.0f} | Quads: {:.0f}\n\n"
@@ -259,7 +262,7 @@ protected:
 			"  BatchDraw: {:.2f} ms | Particles: {:.2f} ms | Draws: {:.0f} | Quads: {:.0f}\n\n"
 			"DELTA: {:+.1f}% Avg FPS | {:+.1f}% 1% Low FPS\n",
 			gl.gpuRenderer(), gl.glVersion(),
-			gl.backendName(), SimdMath::simdName(),
+			hw.tierName(), gl.backendName(), hw.recommendedWorkers(), SimdMath::simdName(),
 			stock.frameCount, stock.avgFps, stock.onePercentLow, stock.zeroPointOneLow, stock.avgFrameMs,
 			stock.avgBatchMs, stock.avgParticleMs, stock.avgDrawCalls, stock.avgQuads,
 			capy.frameCount, capy.avgFps, capy.onePercentLow, capy.zeroPointOneLow, capy.avgFrameMs,
@@ -349,6 +352,10 @@ void BenchmarkManager::toggleLevelBenchmark() {
 	log::info("[Capybara] Started 15s level benchmark on '{}' (ID: {}, Objects: {})", m_levelName, m_levelId, m_levelObjects);
 }
 
+bool BenchmarkManager::isBusy() const {
+	return m_levelBenchActive || (CapybaraBenchLayer::s_activeBenchLayer != nullptr);
+}
+
 double BenchmarkManager::levelBenchRemainingSec() const {
 	if (!m_levelBenchActive) return 0.0;
 	return std::max(0.0, LEVEL_BENCH_DURATION - m_levelBenchElapsed);
@@ -385,7 +392,7 @@ BenchSummary BenchmarkManager::summarize(std::string const& label, std::vector<F
 	frameTimes.reserve(samples.size());
 
 	double sumFrame = 0.0, sumUpd = 0.0, sumMove = 0.0, sumArea = 0.0;
-	double sumVis = 0.0, sumBatch = 0.0, sumPart = 0.0, sumDraws = 0.0, sumQuads = 0.0;
+	double sumVis = 0.0, sumBatch = 0.0, sumPart = 0.0, sumShaders = 0.0, sumDraws = 0.0, sumQuads = 0.0;
 
 	for (auto const& s : samples) {
 		frameTimes.push_back(s.frameMs);
@@ -396,6 +403,7 @@ BenchSummary BenchmarkManager::summarize(std::string const& label, std::vector<F
 		sumVis += s.visMs;
 		sumBatch += s.batchMs;
 		sumPart += s.particleMs;
+		sumShaders += s.shadersMs;
 		sumDraws += s.drawCalls;
 		sumQuads += s.quads;
 	}
@@ -409,6 +417,7 @@ BenchSummary BenchmarkManager::summarize(std::string const& label, std::vector<F
 	out.avgVisMs = sumVis * invN;
 	out.avgBatchMs = sumBatch * invN;
 	out.avgParticleMs = sumPart * invN;
+	out.avgShadersMs = sumShaders * invN;
 	out.avgDrawCalls = sumDraws * invN;
 	out.avgQuads = sumQuads * invN;
 
@@ -430,44 +439,46 @@ void BenchmarkManager::finishLevelBenchmark() {
 	m_levelBenchActive = false;
 	auto sum = summarize(m_levelName, m_levelSamples);
 	auto& gl = GLAccelerator::get();
+	auto& hw = HardwareRouter::get();
 
 	std::string shortText = fmt::format(
 		"Level: {} ({} objs)\n"
 		"Avg: {:.1f} FPS | 1% Low: {:.1f} | 0.1%: {:.1f}\n"
 		"Draws: {:.0f} | Vis: {:.2f}ms | Batch: {:.2f}ms\n"
-		"Move: {:.2f}ms | Area: {:.2f}ms | Part: {:.2f}ms",
+		"Move: {:.2f}ms | Part: {:.2f}ms | Shd: {:.2f}ms",
 		m_levelName, m_levelObjects,
 		sum.avgFps, sum.onePercentLow, sum.zeroPointOneLow,
 		sum.avgDrawCalls, sum.avgVisMs, sum.avgBatchMs,
-		sum.avgMoveMs, sum.avgAreaMs, sum.avgParticleMs
+		sum.avgMoveMs, sum.avgParticleMs, sum.avgShadersMs
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v0.2.0 Level Benchmark ===\n"
+		"=== Capybara v0.5.0 Hybrid Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
-		"Backend: {} | CPU SIMD: {}\n"
-		"Settings: Ring={}, BatchSkip={}, ZeroAlpha={}, PartCull={}, PartScale={}%, RCAS={}%, Aniso={}x\n"
+		"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
+		"Settings: Ring={}, GpuInst={}, MT={}, FastBatch={}, ZSort={}, PartCull={}, OBS={}fps, RCAS={}%, Aniso={}x\n"
 		"Frames Captured: {} ({:.1f}s)\n"
 		"Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Avg Frame: {:.2f} ms\n"
 		"Avg Draw Calls: {:.0f} | Avg Quads/Frame: {:.0f}\n"
 		"Phase Breakdown (ms/frame):\n"
-		"  GameUpdate: {:.2f} ms\n"
+		"  GameUpdate:  {:.2f} ms\n"
 		"  MoveActions: {:.2f} ms\n"
 		"  AreaActions: {:.2f} ms\n"
 		"  Visibility:  {:.2f} ms\n"
 		"  BatchDraw:   {:.2f} ms\n"
+		"  Shaders2.2:  {:.2f} ms\n"
 		"  Particles:   {:.2f} ms\n",
 		m_levelName, m_levelId, m_levelObjects,
 		gl.gpuRenderer(), gl.glVersion(),
-		gl.backendName(), SimdMath::simdName(),
-		Settings::gpuRingBuffer.load(), Settings::batchFastPath.load(), Settings::invisibleCull.load(),
-		Settings::particleCull.load(), Settings::particleScale.load(), Settings::rcasSharpening.load(),
-		Settings::anisotropyLevel.load(),
+		hw.tierName(), gl.backendName(), hw.recommendedWorkers(), SimdMath::simdName(),
+		Settings::gpuRingBuffer.load(), Settings::gpuInstancing.load(), Settings::cpuMultiThread.load(),
+		Settings::batchFastDraw.load(), Settings::fastZSort.load(), Settings::particleCull.load(),
+		Settings::obsFramePacerFps.load(), Settings::rcasSharpening.load(), Settings::anisotropyLevel.load(),
 		sum.frameCount, m_levelBenchElapsed,
 		sum.avgFps, sum.onePercentLow, sum.zeroPointOneLow, sum.avgFrameMs,
 		sum.avgDrawCalls, sum.avgQuads,
-		sum.avgUpdateMs, sum.avgMoveMs, sum.avgAreaMs, sum.avgVisMs, sum.avgBatchMs, sum.avgParticleMs
+		sum.avgUpdateMs, sum.avgMoveMs, sum.avgAreaMs, sum.avgVisMs, sum.avgBatchMs, sum.avgShadersMs, sum.avgParticleMs
 	);
 
 	publishReport(shortText, fullReport, true);

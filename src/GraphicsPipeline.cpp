@@ -1,6 +1,5 @@
 #include "GraphicsPipeline.hpp"
 #include "Config.hpp"
-#include "EngineSurgery.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -219,9 +218,9 @@ void GraphicsPipeline::applyPostProcess() {
 	glUniform1f(m_uSharpnessLoc, static_cast<float>(sharpPct) / 100.0f);
 	glUniform2f(m_uTexelSizeLoc, 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h));
 
-	ccGLBindVAO(m_dummyVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
-	ccGLBindVAO(0);
 
 	// Restore GL state cleanly so Cocos2d-x state cache stays intact
 	glUseProgram(static_cast<GLuint>(prevProg));
@@ -230,7 +229,6 @@ void GraphicsPipeline::applyPostProcess() {
 	if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
 	glActiveTexture(static_cast<GLenum>(prevActiveTex));
 	ccGLBindTexture2D(0);
-	EngineSurgery::get().invalidateMvpCache();
 }
 
 } // namespace capybara

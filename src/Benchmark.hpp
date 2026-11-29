@@ -20,6 +20,7 @@ struct BenchSummary {
 	double avgVisMs = 0.0;
 	double avgBatchMs = 0.0;
 	double avgParticleMs = 0.0;
+	double avgShadersMs = 0.0;
 	double avgDrawCalls = 0.0;
 	double avgQuads = 0.0;
 };
@@ -32,6 +33,7 @@ struct FrameSample {
 	double visMs;
 	double batchMs;
 	double particleMs;
+	double shadersMs;
 	uint32_t drawCalls;
 	uint32_t quads;
 };
@@ -46,6 +48,7 @@ public:
 	// Start/stop 15-second real-level benchmark inside PlayLayer (F10)
 	void toggleLevelBenchmark();
 	bool isLevelBenchActive() const { return m_levelBenchActive; }
+	bool isBusy() const;
 	double levelBenchRemainingSec() const;
 
 	// Called once per frame from Profiler::beginFrame

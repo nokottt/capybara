@@ -17,16 +17,17 @@ struct FrameMetrics {
 	double batchDrawMs = 0.0;
 	double particleUpdateMs = 0.0;
 	double particleDrawMs = 0.0;
+	double shadersMs = 0.0;
 
 	uint32_t drawCalls = 0;
 	uint32_t quadsDrawn = 0;
 	uint32_t culledBatches = 0;
-	uint32_t culledSprites = 0;
 	uint32_t culledParticles = 0;
 	uint32_t gpuRingUploads = 0;
 	uint32_t gpuOrphanUploads = 0;
+	uint32_t gpuInstanced = 0;
 	uint32_t skippedVirt = 0;
-	uint32_t skippedMvp = 0;
+	uint32_t mtJobs = 0;
 };
 
 class Profiler {
@@ -45,18 +46,23 @@ public:
 	void addBatchDraw(double ms) { m_cur.batchDrawMs += ms; }
 	void addParticleUpdate(double ms) { m_cur.particleUpdateMs += ms; }
 	void addParticleDraw(double ms) { m_cur.particleDrawMs += ms; }
+	void addShaders(double ms) { m_cur.shadersMs += ms; }
 
 	void incDrawCall(uint32_t quads) {
 		m_cur.drawCalls++;
 		m_cur.quadsDrawn += quads;
 	}
 	void incCulledBatch() { m_cur.culledBatches++; }
-	void incCulledSprite() { m_cur.culledSprites++; }
 	void incCulledParticle() { m_cur.culledParticles++; }
 	void incGpuRingUpload() { m_cur.gpuRingUploads++; }
 	void incGpuOrphanUpload() { m_cur.gpuOrphanUploads++; }
+	void incGpuInstanced(uint32_t count) {
+		m_cur.drawCalls++;
+		m_cur.quadsDrawn += count;
+		m_cur.gpuInstanced += count;
+	}
 	void addSkippedVirt(uint32_t n) { m_cur.skippedVirt += n; }
-	void incSkippedMvp() { m_cur.skippedMvp++; }
+	void incMtJob() { m_cur.mtJobs++; }
 
 	void attachOverlay(cocos2d::CCNode* parent);
 	void detachOverlay();
@@ -65,6 +71,7 @@ public:
 
 private:
 	Profiler() = default;
+	void redrawFrametimeGraph();
 
 	Clock::time_point m_frameStart{};
 	Clock::time_point m_lastHudUpdate{};
@@ -80,6 +87,7 @@ private:
 
 	cocos2d::CCLayerColor* m_overlayBg = nullptr;
 	cocos2d::CCLabelBMFont* m_overlayLabel = nullptr;
+	cocos2d::CCDrawNode* m_graphNode = nullptr;
 };
 
 struct ScopedTimer {

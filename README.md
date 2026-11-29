@@ -1,20 +1,16 @@
 # Capybara
 
-Universal zero-LDM performance & graphics optimizer for **Geometry Dash 2.2091** built on **Geode v6.1.0**.
+Universal zero-LDM **Hybrid CPU+GPU performance optimizer, OBS Frame Pacer, graphics & benchmark suite** for **Geometry Dash 2.2091** built on **Geode v6.1.0**.
 
-## Features (v0.3.0)
-- **Built-in 3-Tab Settings UI (`F9`, Main Menu, Options, Pause Menu)**: Clean native Geometry Dash popup (`Performance` | `Graphics` | `Benchmark`) with live GPU / OpenGL / CPU SIMD status bar, `?` info dialogs, instant toggles, and optional particle density control.
-- **Built-in A/B & Real-Level Benchmark Suite (`F9` → Benchmark / `F10`)**:
-  - **Quick Stress Bench (A/B)**: One-click automated A/B stress scene comparing Stock GD vs Capybara (`Avg FPS`, `1% Low`, `0.1% Low`, `Delta %`), saved to `geode/config/nokottt.capybara/benchmark_latest.txt` and copied to clipboard.
-  - **Real Level Benchmark (`F10`)**: 15-second live capture inside any Geometry Dash level with per-phase ms breakdown (`GameUpdate`, `MoveActions`, `AreaActions`, `Visibility`, `BatchDraw`, `Particles`).
-- **Live Performance Profiler (`F8`)**: Real-time FPS, 1% Low FPS, Draw Calls, Quads Drawn, skipped virtual/MVP counts, and per-phase millisecond timings, with Full and Compact modes.
-- **Cocos2d-x Core Engine Surgery (0% LDM, 0% Gameplay Impact)**:
-  - **Devirtualized Prefetch Batch Traverse**: Replaces virtual `CCSprite::updateTransform()` dispatch on clean leaf sprites inside `CCSpriteBatchNode::draw()` with L1 cache prefetching (`_mm_prefetch`).
-  - **Shader MVP Matrix Uniform Cache**: Eliminates redundant `kmMat4Multiply` + `glUniformMatrix4fv` uploads when Projection and ModelView matrices haven't changed (auto-skips time-based shaders).
-  - **O(N log N) Stable Z-Sort**: Replaces Cocos2d-x quadratic `O(N²)` insertion sort in `CCNode::sortAllChildren()` with `std::stable_sort` for nodes with `>64` children.
-- **Universal GPU Persistent Ring Buffer (`GL_ARB_buffer_storage`) + Runtime SIMD (`AVX2` / `SSE2`)**: Triple-buffered 48 MB persistent mapped VRAM ring with per-frame `GLsync` fences and non-temporal streaming stores (`_mm256_stream_si256`), with automatic fallback to Buffer Orphaning on older GPUs.
-- **Graphics Enhancements**: AMD FidelityFX RCAS Contrast-Adaptive Sharpening (`0%..100%`) and Hardware Anisotropic Filtering (`Off / 4x / 8x / 16x`).
-- **Zero-Alpha Culling, Redundant Opacity Skip & Smart Particle Culling**: Skips redundant work on hidden/zero-opacity sprites and idle particles with zero visual degradation.
+## Features (v0.5.0 — Hybrid Engine)
+- **Hardware Auto-Router & `Auto-Tune`**: Automatically detects your GPU vendor/tier, OpenGL capabilities (`GL 4.4` / `GL 3.3`), CPU thread count, and SIMD (`AVX2` / `SSE2`) to pick the optimal profile (`Ultra Hybrid`, `Balanced`, or `Eco / iGPU`).
+- **GPU Instanced Particle Renderer (OpenGL 3.3+ / 4.4)**: Offloads particle quad expansion and rotation (`sin/cos`) onto the GPU Vertex Shader via `glDrawArraysInstanced` (32 bytes/particle instead of 96 bytes) with 100% clean OpenGL state restoration.
+- **CPU Multi-Thread Worker Pool**: Uses free CPU cores (up to 6 worker threads) to parallelize heavy batch dirty-scans, AVX2 non-temporal VRAM copies, and GPU particle instance packing.
+- **Dynamic-Only GPU Persistent Ring Buffer (48 MB VRAM, GL 4.4)**: Detects actively changing batches and particle systems and streams them without `glBufferSubData` stalls, while leaving static UI and layers untouched in their native VBOs (0 bytes copied/frame). Fully compatible with GD's Windows `VAO=0` renderer.
+- **Zero Per-Sprite TulipHook Overhead**: Manager-level hooks only — eliminates hook detour overhead on tens of thousands of sprites and guarantees 0% UI/font/object disappearance.
+- **OBS Smooth Frame Pacer & Background Idle Throttle**: Raises Windows timer precision to 1ms and enforces rock-solid `60 / 120 / 144 / 240 FPS` frametimes via hybrid sleep + spin-wait for stutter-free OBS recordings, plus optional 30 FPS throttle when unfocused.
+- **Graphics Enhancements**: AMD FidelityFX RCAS Contrast-Adaptive Sharpening (`0..100%`) and Hardware Anisotropic Filtering (`Off / 4x / 8x / 16x`).
+- **Live Profiler with Frametime Graph (`F8`) & Benchmark Suite (`F9` / `F10`)**: Real-time color-coded frametime graph, per-phase ms breakdown (including GD 2.2 `ShaderLayer`), automated A/B Stress Bench, and 15-second real-level benchmark with clipboard & file export.
 
 ## Installation
 Download `nokottt.capybara.geode` from GitHub Actions artifacts and place it in your Geometry Dash `geode/mods/` folder.
