@@ -1,0 +1,95 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <string>
+
+namespace capybara {
+
+struct FrameMetrics {
+	double frameMs = 0.0;
+	double gameUpdateMs = 0.0;
+	double moveActionsMs = 0.0;
+	double areaActionsMs = 0.0;
+	double visibilityMs = 0.0;
+	double batchDrawMs = 0.0;
+	double particleUpdateMs = 0.0;
+	double particleDrawMs = 0.0;
+
+	uint32_t drawCalls = 0;
+	uint32_t quadsDrawn = 0;
+	uint32_t culledBatches = 0;
+	uint32_t culledSprites = 0;
+	uint32_t culledParticles = 0;
+	uint32_t gpuRingUploads = 0;
+	uint32_t gpuOrphanUploads = 0;
+};
+
+class Profiler {
+public:
+	using Clock = std::chrono::steady_clock;
+
+	static Profiler& get();
+
+	void beginFrame();
+	void endFrame();
+
+	void addGameUpdate(double ms) { m_cur.gameUpdateMs += ms; }
+	void addMoveActions(double ms) { m_cur.moveActionsMs += ms; }
+	void addAreaActions(double ms) { m_cur.areaActionsMs += ms; }
+	void addVisibility(double ms) { m_cur.visibilityMs += ms; }
+	void addBatchDraw(double ms) { m_cur.batchDrawMs += ms; }
+	void addParticleUpdate(double ms) { m_cur.particleUpdateMs += ms; }
+	void addParticleDraw(double ms) { m_cur.particleDrawMs += ms; }
+
+	void incDrawCall(uint32_t quads) {
+		m_cur.drawCalls++;
+		m_cur.quadsDrawn += quads;
+	}
+	void incCulledBatch() { m_cur.culledBatches++; }
+	void incCulledSprite() { m_cur.culledSprites++; }
+	void incCulledParticle() { m_cur.culledParticles++; }
+	void incGpuRingUpload() { m_cur.gpuRingUploads++; }
+	void incGpuOrphanUpload() { m_cur.gpuOrphanUploads++; }
+
+	void attachOverlay(cocos2d::CCNode* parent);
+	void detachOverlay();
+	void toggleOverlay();
+	void updateOverlayText();
+
+private:
+	Profiler() = default;
+
+	Clock::time_point m_frameStart{};
+	Clock::time_point m_lastHudUpdate{};
+	bool m_hasFrameStart = false;
+
+	FrameMetrics m_cur{};
+	FrameMetrics m_smooth{};
+
+	static constexpr size_t HISTORY_SIZE = 120;
+	std::array<double, HISTORY_SIZE> m_frameHistory{};
+	size_t m_historyPos = 0;
+	size_t m_historyCount = 0;
+
+	cocos2d::CCLayerColor* m_overlayBg = nullptr;
+	cocos2d::CCLabelBMFont* m_overlayLabel = nullptr;
+};
+
+struct ScopedTimer {
+	Profiler::Clock::time_point start;
+	void (Profiler::*setter)(double);
+
+	explicit ScopedTimer(void (Profiler::*fn)(double))
+		: start(Profiler::Clock::now()), setter(fn) {}
+
+	~ScopedTimer() {
+		auto end = Profiler::Clock::now();
+		double ms = std::chrono::duration<double, std::milli>(end - start).count();
+		(Profiler::get().*setter)(ms);
+	}
+};
+
+} // namespace capybara

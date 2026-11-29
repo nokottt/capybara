@@ -1,0 +1,71 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091"
+	},
+	"id": "nokottt.capybara",
+	"name": "Capybara",
+	"version": "v0.1.0",
+	"developer": "nokottt",
+	"description": "Universal zero-LDM performance & graphics optimizer for Geometry Dash with a clean settings UI and live frame profiler.",
+	"links": {
+		"source": "https://github.com/nokottt/capybara"
+	},
+	"tags": [
+		"performance",
+		"enhancement",
+		"utility",
+		"interface"
+	],
+	"settings": {
+		"profiler-overlay": {
+			"type": "bool",
+			"name": "Live Performance Profiler (F8)",
+			"description": "Show live FPS, 1% Low, Draw Calls, and per-phase frame timings in PlayLayer. Toggle anytime with F8.",
+			"default": true
+		},
+		"profiler-compact": {
+			"type": "bool",
+			"name": "Compact Profiler Mode",
+			"description": "Show a minimal 2-line HUD (FPS, 1% Low, Draw Calls) instead of the full phase breakdown.",
+			"default": false
+		},
+		"gpu-ring-buffer": {
+			"type": "bool",
+			"name": "GPU Persistent Ring Buffer",
+			"description": "Stream dirty texture atlases via triple-buffered OpenGL 4.4 persistent mapped VRAM (auto-fallback to buffer orphaning on older GPUs).",
+			"default": true
+		},
+		"batch-fastpath": {
+			"type": "bool",
+			"name": "Empty Batch Fast-Path",
+			"description": "Skip empty or invisible CCSpriteBatchNode draw calls before touching OpenGL state.",
+			"default": true
+		},
+		"invisible-cull": {
+			"type": "bool",
+			"name": "Zero-Alpha & Hidden Sprite Culling",
+			"description": "Skip redundant matrix transforms and quad uploads on batched sprites that are hidden or have 0 opacity (zero LDM, 100% identical visuals).",
+			"default": true
+		},
+		"particle-cull": {
+			"type": "bool",
+			"name": "Smart Particle Culling",
+			"description": "Skip updates and draws for sleeping, invisible, or zero-opacity particle systems.",
+			"default": true
+		},
+		"particle-scale": {
+			"type": "int",
+			"name": "Particle Density (%)",
+			"description": "Scale maximum particle count on newly created particle systems (100% = full vanilla visuals).",
+			"default": 100,
+			"min": 25,
+			"max": 100,
+			"control": {
+				"slider": true,
+				"slider-step": 25
+			}
+		}
+	}
+}

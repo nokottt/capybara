@@ -1,0 +1,285 @@
+#include <Geode/Geode.hpp>
+#include <Geode/modify/CCDirector.hpp>
+#include <Geode/modify/CCKeyboardDispatcher.hpp>
+#include <Geode/modify/CCParticleSystem.hpp>
+#include <Geode/modify/CCParticleSystemQuad.hpp>
+#include <Geode/modify/CCSprite.hpp>
+#include <Geode/modify/CCSpriteBatchNode.hpp>
+#include <Geode/modify/CCTextureAtlas.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/OptionsLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+
+#include "CapybaraPopup.hpp"
+#include "Config.hpp"
+#include "GLAccelerator.hpp"
+#include "Profiler.hpp"
+
+using namespace geode::prelude;
+using namespace capybara;
+
+$execute {
+	Settings::init();
+	log::info("[Capybara] v0.1.0 initialized.");
+}
+
+// =====================================================================
+// 1. UI Entry Points: Main Menu, Options Menu, Pause Menu + F8/F9 Keys
+// =====================================================================
+class $modify(CapybaraMenuLayer, MenuLayer) {
+	bool init() {
+		if (!MenuLayer::init()) {
+			return false;
+		}
+
+		auto* btnSpr = ButtonSprite::create("Capybara", 64, true, "goldFont.fnt", "GJ_button_01.png", 24.f, 0.55f);
+		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(CapybaraMenuLayer::onCapybaraBtn));
+		btn->setID("capybara-menu-btn"_spr);
+
+		auto winSize = CCDirector::sharedDirector()->getWinSize();
+		auto* menu = CCMenu::create();
+		menu->setID("capybara-menu"_spr);
+		menu->setPosition({ 48.f, winSize.height - 24.f });
+		menu->addChild(btn);
+		this->addChild(menu, 100);
+
+		return true;
+	}
+
+	void onCapybaraBtn(CCObject*) {
+		CapybaraPopup::toggleOpen();
+	}
+};
+
+class $modify(CapybaraOptionsLayer, OptionsLayer) {
+	void customSetup() {
+		OptionsLayer::customSetup();
+
+		auto* btnSpr = ButtonSprite::create("Capybara", 74, true, "goldFont.fnt", "GJ_button_01.png", 26.f, 0.58f);
+		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(CapybaraOptionsLayer::onCapybaraBtn));
+		btn->setID("capybara-options-btn"_spr);
+
+		auto winSize = CCDirector::sharedDirector()->getWinSize();
+		auto* menu = CCMenu::create();
+		menu->setID("capybara-options-menu"_spr);
+		menu->setPosition({ winSize.width - 56.f, 28.f });
+		menu->addChild(btn);
+		if (m_mainLayer) {
+			m_mainLayer->addChild(menu, 100);
+		} else {
+			this->addChild(menu, 100);
+		}
+	}
+
+	void onCapybaraBtn(CCObject*) {
+		CapybaraPopup::toggleOpen();
+	}
+};
+
+class $modify(CapybaraPauseLayer, PauseLayer) {
+	void customSetup() {
+		PauseLayer::customSetup();
+
+		auto* btnSpr = ButtonSprite::create("Capybara", 68, true, "goldFont.fnt", "GJ_button_01.png", 24.f, 0.55f);
+		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(CapybaraPauseLayer::onCapybaraBtn));
+		btn->setID("capybara-pause-btn"_spr);
+
+		auto winSize = CCDirector::sharedDirector()->getWinSize();
+		auto* menu = CCMenu::create();
+		menu->setID("capybara-pause-menu"_spr);
+		menu->setPosition({ winSize.width - 52.f, 26.f });
+		menu->addChild(btn);
+		this->addChild(menu, 100);
+	}
+
+	void onCapybaraBtn(CCObject*) {
+		CapybaraPopup::toggleOpen();
+	}
+};
+
+class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
+	bool dispatchKeyboardMSG(enumKeyCodes key, bool isKeyDown, bool isKeyRepeat, double timestamp) {
+		if (isKeyDown && !isKeyRepeat) {
+			if (key == KEY_F8) {
+				Profiler::get().toggleOverlay();
+			} else if (key == KEY_F9) {
+				CapybaraPopup::toggleOpen();
+			}
+		}
+		return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
+	}
+};
+
+// =====================================================================
+// 2. Frame Lifecycle & GPU Ring Buffer Synchronization
+// =====================================================================
+class $modify(CapybaraDirector, CCDirector) {
+	void drawScene() {
+		Profiler::get().beginFrame();
+		GLAccelerator::get().beginFrame();
+
+		CCDirector::drawScene();
+
+		GLAccelerator::get().endFrame();
+		Profiler::get().endFrame();
+	}
+};
+
+// =====================================================================
+// 3. PlayLayer & GJBaseGameLayer Profiler Instrumentation
+// =====================================================================
+class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
+	void update(float dt) {
+		ScopedTimer t(&Profiler::addGameUpdate);
+		GJBaseGameLayer::update(dt);
+	}
+
+	void processMoveActions() {
+		ScopedTimer t(&Profiler::addMoveActions);
+		GJBaseGameLayer::processMoveActions();
+	}
+
+	void processMoveActionsStep(float dt, bool visibleFrame) {
+		ScopedTimer t(&Profiler::addMoveActions);
+		GJBaseGameLayer::processMoveActionsStep(dt, visibleFrame);
+	}
+
+	void processRotationActions() {
+		ScopedTimer t(&Profiler::addMoveActions);
+		GJBaseGameLayer::processRotationActions();
+	}
+
+	void processAreaActions(float dt, bool visibleFrame) {
+		ScopedTimer t(&Profiler::addAreaActions);
+		GJBaseGameLayer::processAreaActions(dt, visibleFrame);
+	}
+};
+
+class $modify(CapybaraPlayLayer, PlayLayer) {
+	void setupHasCompleted() {
+		PlayLayer::setupHasCompleted();
+		Profiler::get().attachOverlay(this);
+	}
+
+	void updateVisibility(float dt) {
+		ScopedTimer t(&Profiler::addVisibility);
+		PlayLayer::updateVisibility(dt);
+	}
+
+	void onQuit() {
+		Profiler::get().detachOverlay();
+		PlayLayer::onQuit();
+	}
+};
+
+// =====================================================================
+// 4. Empty Batch Node Fast-Path
+// =====================================================================
+class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
+	void draw() {
+		if (Settings::batchFastPath.load(std::memory_order_relaxed)) {
+			if (!m_bVisible || !m_pobTextureAtlas || m_pobTextureAtlas->getTotalQuads() == 0) {
+				Profiler::get().incCulledBatch();
+				return;
+			}
+		}
+
+		ScopedTimer t(&Profiler::addBatchDraw);
+		CCSpriteBatchNode::draw();
+	}
+};
+
+// =====================================================================
+// 5. TextureAtlas GPU Ring Buffer / Buffer Orphaning Accelerator
+// =====================================================================
+class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
+	void drawNumberOfQuads(unsigned int n, unsigned int start) {
+		if (n == 0) {
+			return;
+		}
+		Profiler::get().incDrawCall(n);
+
+		if (GLAccelerator::get().tryDrawAtlas(this, n, start)) {
+			return;
+		}
+
+		GLAccelerator::get().tryOrphanAtlas(this);
+		CCTextureAtlas::drawNumberOfQuads(n, start);
+	}
+};
+
+// =====================================================================
+// 6. Zero-Alpha & Hidden Batched Sprite Transform Culling (0% LDM)
+// =====================================================================
+class $modify(CapybaraSprite, CCSprite) {
+	void updateTransform() {
+		if (Settings::invisibleCull.load(std::memory_order_relaxed) && m_pobBatchNode != nullptr && !m_bHasChildren) {
+			const bool hidden = !m_bVisible || m_bShouldBeHidden || m_bDontDraw || (_displayedOpacity == 0);
+			if (hidden && m_pobTextureAtlas && m_pobTextureAtlas->m_pQuads && m_uAtlasIndex < m_pobTextureAtlas->m_uCapacity) {
+				auto& q = m_pobTextureAtlas->m_pQuads[m_uAtlasIndex];
+				const bool alreadyZeroed =
+					q.tl.vertices.x == 0.f && q.tl.vertices.y == 0.f &&
+					q.tr.vertices.x == 0.f && q.tr.vertices.y == 0.f &&
+					q.bl.vertices.x == 0.f && q.bl.vertices.y == 0.f &&
+					q.br.vertices.x == 0.f && q.br.vertices.y == 0.f;
+				if (alreadyZeroed) {
+					m_bDirty = false;
+					m_bRecursiveDirty = false;
+					Profiler::get().incCulledSprite();
+					return;
+				}
+			}
+		}
+
+		CCSprite::updateTransform();
+	}
+};
+
+// =====================================================================
+// 7. Smart Particle System Culling & Optional Density Scaling
+// =====================================================================
+class $modify(CapybaraParticleSystem, CCParticleSystem) {
+	bool initWithTotalParticles(unsigned int numberOfParticles, bool noRotation) {
+		int scale = Settings::particleScale.load(std::memory_order_relaxed);
+		if (scale < 100 && numberOfParticles > 8) {
+			unsigned int scaled = static_cast<unsigned int>((numberOfParticles * static_cast<unsigned int>(scale)) / 100u);
+			if (scaled < 4u) {
+				scaled = 4u;
+			}
+			numberOfParticles = scaled;
+		}
+		return CCParticleSystem::initWithTotalParticles(numberOfParticles, noRotation);
+	}
+
+	void update(float dt) {
+		if (Settings::particleCull.load(std::memory_order_relaxed)) {
+			if (!m_bIsActive && m_uParticleCount == 0) {
+				Profiler::get().incCulledParticle();
+				return;
+			}
+			if (!m_bVisible && m_uParticleCount == 0) {
+				Profiler::get().incCulledParticle();
+				return;
+			}
+		}
+
+		ScopedTimer t(&Profiler::addParticleUpdate);
+		CCParticleSystem::update(dt);
+	}
+};
+
+class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
+	void draw() {
+		if (Settings::particleCull.load(std::memory_order_relaxed)) {
+			if (!m_bVisible || m_uParticleCount == 0 || m_uOpacity == 0) {
+				Profiler::get().incCulledParticle();
+				return;
+			}
+		}
+
+		ScopedTimer t(&Profiler::addParticleDraw);
+		CCParticleSystemQuad::draw();
+	}
+};
