@@ -1,16 +1,206 @@
-# Capybara
+<div align="center">
 
-Universal zero-LDM **Hybrid CPU+GPU performance optimizer, OBS Frame Pacer, graphics & benchmark suite** for **Geometry Dash 2.2091** built on **Geode v6.1.0**.
+<img src="logo.png" alt="Capybara Logo" width="150" />
 
-## Features (v0.5.0 — Hybrid Engine)
-- **Hardware Auto-Router & `Auto-Tune`**: Automatically detects your GPU vendor/tier, OpenGL capabilities (`GL 4.4` / `GL 3.3`), CPU thread count, and SIMD (`AVX2` / `SSE2`) to pick the optimal profile (`Ultra Hybrid`, `Balanced`, or `Eco / iGPU`).
-- **GPU Instanced Particle Renderer (OpenGL 3.3+ / 4.4)**: Offloads particle quad expansion and rotation (`sin/cos`) onto the GPU Vertex Shader via `glDrawArraysInstanced` (32 bytes/particle instead of 96 bytes) with 100% clean OpenGL state restoration.
-- **CPU Multi-Thread Worker Pool**: Uses free CPU cores (up to 6 worker threads) to parallelize heavy batch dirty-scans, AVX2 non-temporal VRAM copies, and GPU particle instance packing.
-- **Dynamic-Only GPU Persistent Ring Buffer (48 MB VRAM, GL 4.4)**: Detects actively changing batches and particle systems and streams them without `glBufferSubData` stalls, while leaving static UI and layers untouched in their native VBOs (0 bytes copied/frame). Fully compatible with GD's Windows `VAO=0` renderer.
-- **Zero Per-Sprite TulipHook Overhead**: Manager-level hooks only — eliminates hook detour overhead on tens of thousands of sprites and guarantees 0% UI/font/object disappearance.
-- **OBS Smooth Frame Pacer & Background Idle Throttle**: Raises Windows timer precision to 1ms and enforces rock-solid `60 / 120 / 144 / 240 FPS` frametimes via hybrid sleep + spin-wait for stutter-free OBS recordings, plus optional 30 FPS throttle when unfocused.
-- **Graphics Enhancements**: AMD FidelityFX RCAS Contrast-Adaptive Sharpening (`0..100%`) and Hardware Anisotropic Filtering (`Off / 4x / 8x / 16x`).
-- **Live Profiler with Frametime Graph (`F8`) & Benchmark Suite (`F9` / `F10`)**: Real-time color-coded frametime graph, per-phase ms breakdown (including GD 2.2 `ShaderLayer`), automated A/B Stress Bench, and 15-second real-level benchmark with clipboard & file export.
+# 🦫 Capybara
 
-## Installation
-Download `nokottt.capybara.geode` from GitHub Actions artifacts and place it in your Geometry Dash `geode/mods/` folder.
+**Универсальный гибридный CPU+GPU оптимизатор, графический комбайн, OBS Frame Pacer и бенчмарк-профайлер для Geometry Dash**
+
+*Без урезания графики (0% LDM) · Без влияния на физику и хитбоксы · Авто-подстройка под любое железо*
+
+[![Build Status](https://github.com/nokottt/capybara/actions/workflows/build.yml/badge.svg)](https://github.com/nokottt/capybara/actions/workflows/build.yml)
+[![Version](https://img.shields.io/badge/version-v0.5.0_Hybrid-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
+[![Geometry Dash](https://img.shields.io/badge/Geometry_Dash-2.2091-1f6feb?style=flat-square)](https://store.steampowered.com/app/322170/Geometry_Dash/)
+[![Geode SDK](https://img.shields.io/badge/Geode_SDK-v6.1.0-a371f7?style=flat-square)](https://geode-sdk.org/)
+[![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#сборка-из-исходников)
+[![Platform](https://img.shields.io/badge/platform-Windows_x64_(Android64_soon)-0078D6?style=flat-square)](#дорожная-карта)
+
+[Возможности](#-ключевые-возможности) • [Архитектура](#-гибридная-архитектура) • [Установка](#-установка) • [Управление](#-горячие-клавиши-и-интерфейс) • [OBS & Графика](#-запись-через-obs-и-графика) • [FAQ](#-частые-вопросы) • [English](#-english-summary)
+
+</div>
+
+---
+
+## 🌟 О проекте
+
+**Capybara** (`nokottt.capybara`) — нативный C++23 мод на базе **Geode SDK**, созданный для устранения узких мест устаревшего движка **Cocos2d-x 2.x** внутри **Geometry Dash 2.2091**.
+
+В отличие от LDM-модов, которые удаляют декор и ломают авторскую картинку, **Capybara** работает на уровне рендера, многопоточности и взаимодействия CPU↔GPU:
+
+- **0% LDM по умолчанию** — ни один блок, эффект, шрифт или слой уровня не упрощается.
+- **0% влияния на геймплей** — физика, хитбоксы, коллизии, тайминги триггеров и синхронизация музыки остаются на 100% ванильными.
+- **Универсальность** — встроенный `HardwareRouter` автоматически определяет процессор, набор SIMD-инструкций и возможности видеокарты (OpenGL 4.4 / 3.3 / fallback), выбирая оптимальный профиль работы под конкретный ПК.
+- **Ноль лишнего оверхеда** — используются только менеджер-хуки (без тяжёлых per-sprite хуков TulipHook на десятках тысяч объектов).
+
+---
+
+## ✨ Ключевые возможности
+
+### ⚡ Гибридный CPU + GPU движок (`v0.5.0`)
+
+| Модуль | Что делает под капотом | Эффект |
+| :--- | :--- | :--- |
+| **Hardware Auto-Router** | Определяет GPU, версию OpenGL, число ядер CPU и SIMD (`AVX2`/`SSE2`). Выбирает профиль: `Ultra Hybrid`, `Balanced` или `Eco / iGPU` + кнопка **Auto-Tune**. | Универсальная работа от встроек до RTX 30/40/50 |
+| **GPU Instanced Particles** | Переносит развёртку квадов и тригонометрию поворота частиц (`sin`/`cos`) в **OpenGL 3.3+ Vertex Shader** (`glDrawArraysInstanced`). Передаёт **32 байта/частицу** вместо 96 байт. | Разгружает CPU и шину PCIe в 3 раза на тяжёлых партиклах |
+| **Dynamic GPU Ring Buffer** | 48 МБ тройной буфер **OpenGL 4.4 Persistent Mapped VRAM** с `GLsync`-фенсами. Умный 2-кадровый детектор оставляет статику (UI/слои) в родном VBO (0 байт/кадр), а динамику стримит без `glBufferSubData`-столлов. | Убирает микрофризы и рывки драйвера OpenGL |
+| **CPU Multi-Thread Worker Pool** | Подключает свободные ядра CPU (до 6 рабочих потоков) для параллельного сканирования грязных спрайтов, многопоточного AVX2-копирования в VRAM и упаковки частиц. | Задействует многоядерные CPU вместо одного потока |
+| **AVX2 / SSE2 Streaming Copy** | Рантайм-диспетчеризация `_mm256_stream_si256` (non-temporal stores) прямо в видеопамять без засорения L1/L2-кэша процессора. | Максимальная скорость заливки геометрии |
+| **Cocos2d-x Engine Surgery** | Линейный обход больших батчей (`>=64`, не трогая шрифты/UI) с L1-предвыборкой (`_mm_prefetch`) + замена квадратичной `O(N²)` Z-сортировки на точную `O(N log N)` `std::stable_sort`. | Убирает лаги на батчах и Z-пересортировках |
+
+### 🎬 Запись через OBS и графика
+
+- **OBS Smooth Frame Pacer** — переводит системный таймер Windows в режим **1 мс** (`timeBeginPeriod`) и удерживает идеально ровный интервал кадров (**60 / 120 / 144 / 240 FPS**) гибридным `sleep + spin-wait`. Убирает микро-дёргания на записи в OBS.
+- **AMD FidelityFX RCAS** — контрастно-адаптивная резкость (GLSL 330, `0%–100%`) без ореолов, сохраняющая чёткость мелкого декора после сжатия YouTube/OBS.
+- **Анизотропная фильтрация (`Off / 4x / 8x / 16x`)** — аппаратное сглаживание текстур на повёрнутых и масштабированных объектах.
+- **Background 30 FPS Idle** — автоматически сбрасывает нагрузку до 30 FPS при сворачивании/расфокусе окна GD (автоматически отключается во время бенчмарков).
+
+### 🔬 Профайлер и встроенный бенчмарк
+
+- **Живой оверлей + цветной график фреймтайма (`F8`)** — FPS, 1% Low, график стабильности кадров (зелёный / жёлтый / красный как в MSI Afterburner), Draw Calls, Quads и разбивка по фазам в миллисекундах (`Update`, `Move`, `Area`, `Visibility`, `BatchDraw`, `Shaders 2.2`, `Particles`, `GpuInst`, `MTJobs`).
+- **Quick Stress Bench (A/B)** — автоматический 2-фазный стресс-тест (**Stock GD OFF** против **Capybara ON**) на 32 000 спрайтах и 20×240 частицах с расчётом прироста `Avg FPS` / `1% Low`.
+- **Real Level Benchmark (`F10`)** — 15-секундный замер прямо внутри любого уровня с автоматическим сохранением в `geode/config/nokottt.capybara/benchmark_latest.txt` и копированием полного отчёта в буфер обмена.
+
+---
+
+## 🧠 Гибридная архитектура
+
+```mermaid
+flowchart LR
+    HW["HardwareRouter\n(GPU / GL / CPU / SIMD)"] -->|Auto-Tune| CFG["Settings & Profiles"]
+    subgraph CPU["CPU (Main Thread + WorkerPool)"]
+        BATCH["CCSpriteBatchNode\nParallel Dirty Scan"]
+        SORT["O(N log N) Z-Sort\nstd::stable_sort"]
+        PART["Particle Packer\n32B/instance"]
+    end
+    subgraph GPU["GPU Pipeline (OpenGL 3.3 / 4.4)"]
+        RING["GLAccelerator\n48MB Persistent Ring\n+ AVX2 Streaming"]
+        INST["GpuInstancer\nglDrawArraysInstanced\nVertex Shader"]
+        RCAS["GraphicsPipeline\nFidelityFX RCAS + AF"]
+    end
+    PACE["FramePacer\n1ms Timer + OBS Lock"]
+
+    BATCH --> RING
+    PART --> INST
+    RING --> RCAS
+    INST --> RCAS
+    RCAS --> PACE
+```
+
+### Профили авто-балансировки (`HardwareRouter`)
+
+| Профиль | Условие определения | Активные технологии |
+| :--- | :--- | :--- |
+| **`Ultra Hybrid`** | Дискретная NVIDIA/AMD GPU (GL 4.4+) и `>= 6` потоков CPU | Persistent Ring GL4.4 + GPU Instancing + WorkerPool (до 6 потоков) + AVX2 + 16x AF |
+| **`Balanced`** | GPU с OpenGL 3.3+ и `>= 4` потоков CPU | Buffer Orphaning / Ring + GPU Instancing + WorkerPool + 8x AF |
+| **`Eco / iGPU`** | Встроенная графика (Intel UHD/Iris), старый GL или слабая GPU | CPU WorkerPool + SIMD + лёгкий фолбэк без перегрузки GPU + 4x AF |
+
+---
+
+## 📥 Установка
+
+> Никаких дополнительных зависимостей (вроде `node-ids`) не требуется — мод работает как один автономный `.geode`-файл.
+
+1. Убедись, что у тебя установлен **Geometry Dash `2.2091`** и **Geode `v6.1.0+`**.
+2. Открой страницу [GitHub Actions](https://github.com/nokottt/capybara/actions/workflows/build.yml) и выбери последний успешный зелёный билд.
+3. В разделе **Artifacts** внизу страницы скачай **`Capybara-Win64-Geode`**.
+4. Распакуй **`nokottt.capybara.geode`** в папку:
+   ```text
+   <папка Geometry Dash>/geode/mods/
+   ```
+5. Запусти игру и нажми **`F9`** (или кнопку **`Capybara`** в Главном меню, Настройках или меню Паузы).
+
+---
+
+## 🎮 Горячие клавиши и интерфейс
+
+| Клавиша | Действие |
+| :---: | :--- |
+| **`F9`** | Открыть / закрыть меню **Capybara** (`Performance` · `Graphics & OBS` · `Benchmark`) |
+| **`F8`** | Включить / выключить живой профайлер с графиком фреймтайма |
+| **`F10`** | Запустить / остановить 15-секундный замер реального уровня (отчёт сразу копируется в буфер обмена) |
+
+> 💡 **Совет после установки:** открой **`F9` → `Performance`** и нажми **`Auto-Tune for My PC`** — мод сам подберёт оптимальную конфигурацию под твоё железо.
+
+---
+
+## 🎥 Рекомендуемые настройки для записи в OBS
+
+1. В **`F9` → `Graphics & OBS`**:
+   - **OBS Frame Pacer**: `60 FPS` (для записи 60p) или `120 FPS` (для 120/60p с запасом).
+   - **FidelityFX RCAS**: `25%` — добавляет приятную чёткость без перешарпа.
+   - **Anisotropic Filter**: `16x`.
+   - **Compact HUD Mode**: включи (или выключи оверлей по `F8`) для чистой картинки.
+2. В OBS используй **Game Capture (Захват игры)** + кодировщик **NVENC / AMF / QuickSync**.
+
+---
+
+## 🛠️ Сборка из исходников
+
+Требования: **CMake 3.21+**, **Geode SDK `v6.1.0`**, **clang-cl / MSVC** (C++23).
+
+```bash
+git clone https://github.com/nokottt/capybara.git
+cd capybara
+cmake -B build -G Ninja
+cmake --build build --config Release
+```
+
+Или просто сделай fork и запусти встроенный workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) через GitHub Actions.
+
+---
+
+## 🗺️ Дорожная карта
+
+- [x] **v0.1.0** — База Geode v6, профайлер `F8`, меню `F9`, GL 4.4 Persistent Ring Buffer.
+- [x] **v0.2.0** — 3-вкладочный UI, A/B и F10 бенчмарки, runtime AVX2/SSE2, FidelityFX RCAS + Anisotropy.
+- [x] **v0.3.0** — Хирургия Cocos2d-x (`Fast Batch Traverse`, `O(N log N) Z-Sort`).
+- [x] **v0.5.0** — **Hybrid Engine**: `HardwareRouter`, многопоточный `WorkerPool`, `GL 3.3+ GPU Instanced Particles`, исправленный VAO=0 Dynamic Ring Buffer, `OBS Frame Pacer`, цветной график фреймтайма, снятие per-sprite хуков.
+- [ ] **v0.6.0** — Dirty-Range аплоады атласов (обновление только изменённого среза батча), кэш HSV-цветов (`GameToolbox::transformColor`), прогрев 2.2 шейдеров (`Shader Warmup`).
+- [ ] **v0.7.0** — Порт на **Android64** (ARM64 + NEON SIMD + OpenGL ES 3.0 оптимизации) и прототип GPU-трансформаций для чистого декора.
+
+---
+
+## ❓ Частые вопросы
+
+<details>
+<summary><b>Безопасен ли мод для демонов, Pointercrate / лидербордов и реплеев?</b></summary>
+<br>
+Да. Все оптимизации касаются исключительно рендера, обхода батчей, частиц, фреймпейсинга и пост-обработки. Хуки на <code>GJBaseGameLayer</code> и <code>PlayLayer</code> работают в режиме <b>только чтение</b> (замер миллисекунд для профайлера) и никак не меняют физику, хитбоксы или тайминги.
+</details>
+
+<details>
+<summary><b>Почему на обычных уровнях на мощном ПК FPS не вырос в 2 раза?</b></summary>
+<br>
+На лёгких и средних уровнях мощный ПК и так упирается в лимит FPS/монитора. Главная польза Capybara раскрывается на тяжёлых уровнях (высокая плотность спрайтов и частиц), в <b>1% Low FPS</b> (ровность фреймтайма без микрофризов при записи в OBS) и на более слабых системах. Нажми <code>F10</code> в лагучем уровне — профайлер честно покажет, какая именно фаза (<code>Update</code>, <code>Move</code>, <code>Visibility</code>, <code>BatchDraw</code>, <code>Shaders</code> или <code>Particles</code>) забирает миллисекунды.
+</details>
+
+<details>
+<summary><b>Если что-то пошло не так на конкретной видеокарте?</b></summary>
+<br>
+Каждая оптимизация отключается отдельным тумблером прямо на лету в <code>F9</code> без перезапуска игры. Также в разделе <code>Graphics & OBS</code> есть кнопка <b>Reset All Defaults</b>.
+</details>
+
+---
+
+## 🌍 English Summary
+
+<details>
+<summary><b>Click to expand English overview</b></summary>
+<br>
+<b>Capybara</b> (<code>nokottt.capybara</code>) is a universal, zero-LDM, zero-gameplay-impact <b>Hybrid CPU+GPU optimizer, OBS Frame Pacer, graphics suite, and benchmark profiler</b> for <b>Geometry Dash 2.2091</b> (Geode <code>v6.1.0</code>).
+
+- <b>Hardware Auto-Router & Auto-Tune</b>: Automatically detects GPU capabilities (GL 4.4 / GL 3.3 / fallback), CPU cores, and SIMD (AVX2/SSE2) to select <code>Ultra Hybrid</code>, <code>Balanced</code>, or <code>Eco / iGPU</code>.
+- <b>GPU Instanced Particle Renderer (GL 3.3+)</b>: Offloads particle quad expansion and rotation onto the GPU Vertex Shader (32B/particle via <code>glDrawArraysInstanced</code>).
+- <b>CPU Multi-Thread Worker Pool</b>: Distributes heavy batch dirty-scans, AVX2 VRAM streaming copies, and particle instance packing across free CPU cores.
+- <b>Dynamic-Only 48 MB GL 4.4 Persistent Ring Buffer</b>: Streams actively mutating batches & particles with zero <code>glBufferSubData</code> stalls while leaving static UI/layers in native VBOs (Windows <code>VAO=0</code> safe).
+- <b>OBS Smooth Frame Pacer + Graphics</b>: 1ms Windows timer + hybrid sleep/spin-wait lock (60/120/144/240 FPS), AMD FidelityFX RCAS sharpening, and hardware Anisotropic Filtering (up to 16x).
+- <b>Profiler & Benchmark Suite</b>: Live frametime graph & phase timings (<code>F8</code>), native 3-tab UI (<code>F9</code>), automated A/B Stress Bench, and 15-second real-level benchmark (<code>F10</code>).
+
+Download <code>nokottt.capybara.geode</code> from the latest <a href="https://github.com/nokottt/capybara/actions/workflows/build.yml">GitHub Actions</a> artifact and drop it into <code>geode/mods/</code>.
+</details>
+
+---
+
+<div align="center">
+Made with 💖 & 🍊 for the Geometry Dash community
+</div>
