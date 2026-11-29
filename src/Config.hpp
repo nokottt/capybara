@@ -11,6 +11,9 @@ struct Settings {
 	inline static std::atomic<bool> profilerOverlay{true};
 	inline static std::atomic<bool> profilerCompact{false};
 	inline static std::atomic<bool> gpuRingBuffer{true};
+	inline static std::atomic<bool> batchFastDraw{true};
+	inline static std::atomic<bool> mvpUniformCache{true};
+	inline static std::atomic<bool> fastZSort{true};
 	inline static std::atomic<bool> batchFastPath{true};
 	inline static std::atomic<bool> invisibleCull{true};
 	inline static std::atomic<bool> particleCull{true};
@@ -25,6 +28,15 @@ struct Settings {
 
 	static bool useGpuRing() {
 		return !forceStockMode.load(std::memory_order_relaxed) && gpuRingBuffer.load(std::memory_order_relaxed);
+	}
+	static bool useBatchFastDraw() {
+		return !forceStockMode.load(std::memory_order_relaxed) && batchFastDraw.load(std::memory_order_relaxed);
+	}
+	static bool useMvpUniformCache() {
+		return !forceStockMode.load(std::memory_order_relaxed) && mvpUniformCache.load(std::memory_order_relaxed);
+	}
+	static bool useFastZSort() {
+		return !forceStockMode.load(std::memory_order_relaxed) && fastZSort.load(std::memory_order_relaxed);
 	}
 	static bool useBatchFastPath() {
 		return !forceStockMode.load(std::memory_order_relaxed) && batchFastPath.load(std::memory_order_relaxed);
@@ -47,6 +59,9 @@ struct Settings {
 		profilerOverlay.store(mod->getSettingValue<bool>("profiler-overlay"), std::memory_order_relaxed);
 		profilerCompact.store(mod->getSettingValue<bool>("profiler-compact"), std::memory_order_relaxed);
 		gpuRingBuffer.store(mod->getSettingValue<bool>("gpu-ring-buffer"), std::memory_order_relaxed);
+		batchFastDraw.store(mod->getSettingValue<bool>("batch-fastdraw"), std::memory_order_relaxed);
+		mvpUniformCache.store(mod->getSettingValue<bool>("mvp-uniform-cache"), std::memory_order_relaxed);
+		fastZSort.store(mod->getSettingValue<bool>("fast-z-sort"), std::memory_order_relaxed);
 		batchFastPath.store(mod->getSettingValue<bool>("batch-fastpath"), std::memory_order_relaxed);
 		invisibleCull.store(mod->getSettingValue<bool>("invisible-cull"), std::memory_order_relaxed);
 		particleCull.store(mod->getSettingValue<bool>("particle-cull"), std::memory_order_relaxed);
@@ -68,6 +83,9 @@ struct Settings {
 		geode::listenForSettingChanges<bool>("profiler-overlay", [](bool v) { profilerOverlay.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("profiler-compact", [](bool v) { profilerCompact.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("gpu-ring-buffer", [](bool v) { gpuRingBuffer.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("batch-fastdraw", [](bool v) { batchFastDraw.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("mvp-uniform-cache", [](bool v) { mvpUniformCache.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("fast-z-sort", [](bool v) { fastZSort.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("batch-fastpath", [](bool v) { batchFastPath.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("invisible-cull", [](bool v) { invisibleCull.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("particle-cull", [](bool v) { particleCull.store(v, std::memory_order_relaxed); });
@@ -99,6 +117,9 @@ struct Settings {
 		setBool("profiler-overlay", profilerOverlay, true);
 		setBool("profiler-compact", profilerCompact, false);
 		setBool("gpu-ring-buffer", gpuRingBuffer, true);
+		setBool("batch-fastdraw", batchFastDraw, true);
+		setBool("mvp-uniform-cache", mvpUniformCache, true);
+		setBool("fast-z-sort", fastZSort, true);
 		setBool("batch-fastpath", batchFastPath, true);
 		setBool("invisible-cull", invisibleCull, true);
 		setBool("particle-cull", particleCull, true);

@@ -6,9 +6,9 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.2.0",
+	"version": "v0.3.0",
 	"developer": "nokottt",
-	"description": "Universal zero-LDM performance & graphics optimizer for Geometry Dash with GPU ring buffers, SIMD acceleration, FidelityFX RCAS sharpening, live profiler (F8), tabbed UI (F9), and built-in A/B benchmark suite (F10).",
+	"description": "Universal zero-LDM Cocos2d-x engine optimizer & graphics suite for Geometry Dash: batch devirtualization, O(N log N) Z-sort, MVP uniform cache, GL4.4 persistent ring buffer, AVX2 streaming, FidelityFX RCAS, profiler (F8), UI (F9), and A/B benchmark suite (F10).",
 	"links": {
 		"source": "https://github.com/nokottt/capybara"
 	},
@@ -37,6 +37,24 @@
 			"description": "Stream dirty texture atlases via triple-buffered OpenGL 4.4 persistent mapped VRAM (auto-fallback to buffer orphaning on older GPUs).",
 			"default": true
 		},
+		"batch-fastdraw": {
+			"type": "bool",
+			"name": "Fast Batch Traverse + Prefetch",
+			"description": "Eliminates thousands of virtual CCSprite::updateTransform() calls on clean static sprites inside CCSpriteBatchNode::draw with L1 cache prefetching.",
+			"default": true
+		},
+		"mvp-uniform-cache": {
+			"type": "bool",
+			"name": "Shader MVP Matrix Cache",
+			"description": "Caches Projection & ModelView matrices per OpenGL shader program to skip redundant kmMat4Multiply and glUniformMatrix4fv uploads.",
+			"default": true
+		},
+		"fast-z-sort": {
+			"type": "bool",
+			"name": "O(N log N) Stable Z-Sort",
+			"description": "Replaces Cocos2d-x quadratic O(N^2) insertion sort in CCNode::sortAllChildren with std::stable_sort for large child arrays (>64), eliminating Z-reorder stutters.",
+			"default": true
+		},
 		"batch-fastpath": {
 			"type": "bool",
 			"name": "Empty Batch Fast-Path",
@@ -57,13 +75,13 @@
 		},
 		"simd-particles": {
 			"type": "bool",
-			"name": "SIMD Particle Acceleration (AVX2/SSE2)",
-			"description": "Accelerate particle quad color/alpha updates with runtime-dispatched AVX2/SSE2 vector instructions.",
+			"name": "AVX2/SSE2 Streaming VRAM Copy",
+			"description": "Use runtime-dispatched AVX2 256-bit non-temporal stores to write vertex quads straight to persistent VRAM without polluting CPU cache.",
 			"default": true
 		},
 		"redundant-state-skip": {
 			"type": "bool",
-			"name": "Redundant Opacity/Color Skip",
+			"name": "Redundant Opacity Skip",
 			"description": "Avoid dirtying sprites when setOpacity is called repeatedly with the exact same value.",
 			"default": true
 		},

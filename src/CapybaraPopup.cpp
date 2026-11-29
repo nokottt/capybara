@@ -88,7 +88,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 30) + "...";
 	}
 	std::string statusText = fmt::format(
-		"GPU: {} | {} | SIMD: {} | v0.2.0",
+		"GPU: {} | {} | SIMD: {} | v0.3.0",
 		gpu, gl.backendName(), SimdMath::simdName()
 	);
 	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
@@ -139,19 +139,21 @@ void CapybaraPopup::buildPerformanceTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column
-	addToggleRow(page, menu, 24.f, 192.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
-	addToggleRow(page, menu, 24.f, 154.f, "Empty Batch Skip", Settings::batchFastPath.load(), menu_selector(CapybaraPopup::onToggleBatchFast), 2);
-	addToggleRow(page, menu, 24.f, 116.f, "Zero-Alpha Cull", Settings::invisibleCull.load(), menu_selector(CapybaraPopup::onToggleInvisibleCull), 3);
+	// Left column (Core Engine & GPU Surgery)
+	addToggleRow(page, menu, 24.f, 196.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
+	addToggleRow(page, menu, 24.f, 162.f, "Fast Batch Traverse", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
+	addToggleRow(page, menu, 24.f, 128.f, "Shader MVP Cache", Settings::mvpUniformCache.load(), menu_selector(CapybaraPopup::onToggleMvpCache), 13);
+	addToggleRow(page, menu, 24.f, 94.f,  "O(N log N) Z-Sort", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
 
-	// Right column
-	addToggleRow(page, menu, 232.f, 192.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
-	addToggleRow(page, menu, 232.f, 154.f, "SIMD Ring Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
-	addToggleRow(page, menu, 232.f, 116.f, "Redundant State Skip", Settings::redundantStateSkip.load(), menu_selector(CapybaraPopup::onToggleRedundantSkip), 8);
+	// Right column (Culling, SIMD & State)
+	addToggleRow(page, menu, 232.f, 196.f, "Zero-Alpha Cull", Settings::invisibleCull.load(), menu_selector(CapybaraPopup::onToggleInvisibleCull), 3);
+	addToggleRow(page, menu, 232.f, 162.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
+	addToggleRow(page, menu, 232.f, 128.f, "SIMD Ring Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
+	addToggleRow(page, menu, 232.f, 94.f,  "Redundant State Skip", Settings::redundantStateSkip.load(), menu_selector(CapybaraPopup::onToggleRedundantSkip), 8);
 
-	auto* note = CCLabelBMFont::create("All Performance options are 100% Zero-LDM (identical visuals, pure CPU/GPU optimization).", "chatFont.fnt");
-	note->setPosition({ m_size.width * 0.5f, 74.f });
-	note->setScale(0.47f);
+	auto* note = CCLabelBMFont::create("100% Zero-LDM & Zero Gameplay Impact (bit-exact visuals, pure Cocos2d-x engine fixes).", "chatFont.fnt");
+	note->setPosition({ m_size.width * 0.5f, 64.f });
+	note->setScale(0.45f);
 	note->setColor({ 180, 235, 200 });
 	page->addChild(note);
 }
@@ -293,6 +295,21 @@ void CapybaraPopup::onToggleGpuRing(CCObject* sender) {
 	Settings::setBool("gpu-ring-buffer", Settings::gpuRingBuffer, !t->isToggled());
 }
 
+void CapybaraPopup::onToggleBatchFastDraw(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("batch-fastdraw", Settings::batchFastDraw, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleMvpCache(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("mvp-uniform-cache", Settings::mvpUniformCache, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleFastZSort(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("fast-z-sort", Settings::fastZSort, !t->isToggled());
+}
+
 void CapybaraPopup::onToggleBatchFast(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("batch-fastpath", Settings::batchFastPath, !t->isToggled());
@@ -426,6 +443,18 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 		case 11:
 			title = "Particle Density";
 			desc = "Optionally scales max particle counts on newly created emitters (<cg>100% = full vanilla visuals</c>).";
+			break;
+		case 12:
+			title = "Fast Batch Traverse";
+			desc = "Fixes Cocos2d-x calling virtual <cr>CCSprite::updateTransform()</c> on every static sprite every frame. Checks dirty flags inline with <cg>L1 cache prefetch</c> (100% bit-exact!).";
+			break;
+		case 13:
+			title = "Shader MVP Cache";
+			desc = "Caches Projection & ModelView matrices per GL shader program to skip redundant <cy>kmMat4Multiply</c> and <cy>glUniformMatrix4fv</c> calls between consecutive batches.";
+			break;
+		case 14:
+			title = "O(N log N) Stable Z-Sort";
+			desc = "Replaces Cocos2d-x quadratic <cr>O(N^2)</c> insertion sort in <cy>CCNode::sortAllChildren</c> with <cg>std::stable_sort</c>, eliminating Z-layer reorder stutters while preserving exact tie-break order.";
 			break;
 		default:
 			desc = "Capybara Performance & Graphics Optimizer.";

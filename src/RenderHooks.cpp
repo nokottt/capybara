@@ -1,6 +1,8 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCDirector.hpp>
+#include <Geode/modify/CCGLProgram.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
+#include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCParticleSystem.hpp>
 #include <Geode/modify/CCParticleSystemQuad.hpp>
 #include <Geode/modify/CCSprite.hpp>
@@ -15,6 +17,7 @@
 #include "Benchmark.hpp"
 #include "CapybaraPopup.hpp"
 #include "Config.hpp"
+#include "EngineSurgery.hpp"
 #include "GLAccelerator.hpp"
 #include "GraphicsPipeline.hpp"
 #include "Profiler.hpp"
@@ -26,7 +29,7 @@ using namespace capybara;
 $execute {
 	Settings::init();
 	SimdMath::detect();
-	log::info("[Capybara] v0.2.0 initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.3.0 initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 // =====================================================================
@@ -119,11 +122,12 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 };
 
 // =====================================================================
-// 2. Frame Lifecycle, GPU Ring Sync & FidelityFX RCAS Post-Process
+// 2. Frame Lifecycle, GPU Ring Sync, MVP Cache Reset & FidelityFX RCAS
 // =====================================================================
 class $modify(CapybaraDirector, CCDirector) {
 	void drawScene() {
 		Profiler::get().beginFrame();
+		EngineSurgery::get().invalidateMvpCache();
 		GLAccelerator::get().beginFrame();
 
 		CCDirector::drawScene();
@@ -135,7 +139,28 @@ class $modify(CapybaraDirector, CCDirector) {
 };
 
 // =====================================================================
-// 3. PlayLayer & GJBaseGameLayer Profiler Instrumentation
+// 3. Cocos2d-x Core Surgery: Shader MVP Cache & O(N log N) Stable Z-Sort
+// =====================================================================
+class $modify(CapybaraGLProgram, CCGLProgram) {
+	void setUniformsForBuiltins() {
+		if (EngineSurgery::get().trySkipMvpUpload(this)) {
+			return;
+		}
+		CCGLProgram::setUniformsForBuiltins();
+	}
+};
+
+class $modify(CapybaraNode, CCNode) {
+	void sortAllChildren() {
+		if (EngineSurgery::get().tryFastStableSort(this)) {
+			return;
+		}
+		CCNode::sortAllChildren();
+	}
+};
+
+// =====================================================================
+// 4. PlayLayer & GJBaseGameLayer Read-Only Profiler Instrumentation
 // =====================================================================
 class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	void update(float dt) {
@@ -183,7 +208,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 };
 
 // =====================================================================
-// 4. Empty Batch Node Fast-Path
+// 5. Empty Batch Fast-Path + Devirtualized Prefetch Batch Traverse
 // =====================================================================
 class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 	void draw() {
@@ -195,12 +220,15 @@ class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 		}
 
 		ScopedTimer t(&Profiler::addBatchDraw);
+		if (EngineSurgery::get().tryFastBatchDraw(this)) {
+			return;
+		}
 		CCSpriteBatchNode::draw();
 	}
 };
 
 // =====================================================================
-// 5. TextureAtlas GPU Ring Buffer, Buffer Orphaning & Anisotropic Filter
+// 6. TextureAtlas GPU Ring Buffer, Buffer Orphaning & Anisotropic Filter
 // =====================================================================
 class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 	void drawNumberOfQuads(unsigned int n, unsigned int start) {
@@ -224,7 +252,7 @@ class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 };
 
 // =====================================================================
-// 6. Zero-Alpha Culling & Redundant Opacity Skip (100% Zero-LDM)
+// 7. Zero-Alpha Culling & Redundant Opacity Skip (100% Zero-LDM)
 // =====================================================================
 class $modify(CapybaraSprite, CCSprite) {
 	void setOpacity(GLubyte opacity) {
@@ -254,7 +282,7 @@ class $modify(CapybaraSprite, CCSprite) {
 };
 
 // =====================================================================
-// 7. Smart Particle System Culling & Optional Density Scaling
+// 8. Smart Particle System Culling & Optional Density Scaling
 // =====================================================================
 class $modify(CapybaraParticleSystem, CCParticleSystem) {
 	bool initWithTotalParticles(unsigned int numberOfParticles, bool noRotation) {

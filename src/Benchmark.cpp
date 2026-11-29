@@ -46,15 +46,27 @@ protected:
 			tex = CCTextureCache::sharedTextureCache()->addImage("square02_small.png", false);
 		}
 		if (tex) {
-			constexpr int kVisibleCount = 12000;
-			constexpr int kHiddenCount = 16000;
-			m_batch = CCSpriteBatchNode::createWithTexture(tex, kVisibleCount + kHiddenCount + 64);
+			constexpr int kStaticCount = 12000;
+			constexpr int kMovingCount = 8000;
+			constexpr int kHiddenCount = 12000;
+			m_batch = CCSpriteBatchNode::createWithTexture(tex, kStaticCount + kMovingCount + kHiddenCount + 64);
 			this->addChild(m_batch, 1);
 
-			m_visibleSprites.reserve(kVisibleCount);
+			m_visibleSprites.reserve(kMovingCount);
 			m_hiddenSprites.reserve(kHiddenCount);
 
-			for (int i = 0; i < kVisibleCount; ++i) {
+			// 12,000 static visible background sprites (tests Fast Batch Traverse + Prefetch!)
+			for (int i = 0; i < kStaticCount; ++i) {
+				auto* sp = CCSprite::createWithTexture(tex);
+				sp->setScale(0.14f);
+				sp->setOpacity(140);
+				float rx = static_cast<float>((i * 59) % static_cast<int>(winSize.width));
+				float ry = static_cast<float>((i * 113) % static_cast<int>(winSize.height));
+				sp->setPosition({ rx, ry });
+				m_batch->addChild(sp);
+			}
+			// 8,000 moving dynamic sprites (tests GL4.4 Persistent Ring + AVX2 streaming!)
+			for (int i = 0; i < kMovingCount; ++i) {
 				auto* sp = CCSprite::createWithTexture(tex);
 				sp->setScale(0.18f);
 				float rx = static_cast<float>((i * 73) % static_cast<int>(winSize.width));
@@ -63,6 +75,7 @@ protected:
 				m_batch->addChild(sp);
 				m_visibleSprites.push_back(sp);
 			}
+			// 12,000 zero-alpha sprites inside moving groups (tests Zero-Alpha Cull + Redundant Opacity Skip!)
 			for (int i = 0; i < kHiddenCount; ++i) {
 				auto* sp = CCSprite::createWithTexture(tex);
 				sp->setScale(0.18f);
@@ -223,7 +236,7 @@ protected:
 		double lowGain = (stock.onePercentLow > 0.01) ? ((capy.onePercentLow - stock.onePercentLow) / stock.onePercentLow * 100.0) : 0.0;
 
 		std::string shortText = fmt::format(
-			"Stress A/B (28k sprites + 48 particles)\n"
+			"Stress A/B (32k sprites + 48 particles)\n"
 			"STOCK: {:.1f} FPS (1% low: {:.1f})\n"
 			"CAPYBARA: {:.1f} FPS (1% low: {:.1f})\n"
 			"Gain: {:+.1f}% FPS | {:+.1f}% 1% Low",
@@ -234,10 +247,10 @@ protected:
 
 		auto& gl = GLAccelerator::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.2.0 A/B Stress Benchmark ===\n"
+			"=== Capybara v0.3.0 A/B Stress Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
 			"Backend: {} | CPU SIMD: {}\n"
-			"Workload: 12,000 moving + 16,000 zero-alpha sprites, 12 active + 36 idle particles\n\n"
+			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 12 active + 36 idle particles\n\n"
 			"[STOCK GD (OFF)] Frames: {}\n"
 			"  Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Frame: {:.2f} ms\n"
 			"  BatchDraw: {:.2f} ms | Particles: {:.2f} ms | Draws: {:.0f} | Quads: {:.0f}\n\n"

@@ -53,6 +53,8 @@ void Profiler::beginFrame() {
 	m_smooth.culledParticles = m_cur.culledParticles;
 	m_smooth.gpuRingUploads = m_cur.gpuRingUploads;
 	m_smooth.gpuOrphanUploads = m_cur.gpuOrphanUploads;
+	m_smooth.skippedVirt = m_cur.skippedVirt;
+	m_smooth.skippedMvp = m_cur.skippedMvp;
 
 	if (m_cur.frameMs > 0.0 && m_cur.frameMs < 1000.0) {
 		BenchmarkManager::get().recordFrameSample(FrameSample{
@@ -160,7 +162,7 @@ void Profiler::updateOverlayText() {
 
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s [F10] | {}", BenchmarkManager::get().levelBenchRemainingSec(), backend)
-		: fmt::format("Capybara v0.2 [F8/F9/F10] | {}", backend);
+		: fmt::format("Capybara v0.3 [F8/F9/F10] | {}", backend);
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 200.f, 38.f });
@@ -176,9 +178,9 @@ void Profiler::updateOverlayText() {
 		return;
 	}
 
-	m_overlayBg->setContentSize({ 214.f, 118.f });
-	m_overlayBg->setPosition({ 6.f, winSize.height - 124.f });
-	m_overlayLabel->setPosition({ 6.f, 114.f });
+	m_overlayBg->setContentSize({ 220.f, 130.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 136.f });
+	m_overlayLabel->setPosition({ 6.f, 126.f });
 
 	std::string text = fmt::format(
 		"{}\n"
@@ -187,7 +189,8 @@ void Profiler::updateOverlayText() {
 		"Update: {:.2f}ms | Move: {:.2f}ms\n"
 		"Area: {:.2f}ms | Vis: {:.2f}ms\n"
 		"Batch: {:.2f}ms | Part: {:.2f}/{:.2f}ms\n"
-		"Cull B/S/P: {}/{}/{} | Ring: {}",
+		"Cull B/S/P: {}/{}/{} | Ring: {}\n"
+		"SkipVirt: {} | SkipMVP: {}",
 		header,
 		fps, onePercentLow, avgMs,
 		m_smooth.drawCalls, m_smooth.quadsDrawn,
@@ -195,7 +198,8 @@ void Profiler::updateOverlayText() {
 		m_smooth.areaActionsMs, m_smooth.visibilityMs,
 		m_smooth.batchDrawMs, m_smooth.particleUpdateMs, m_smooth.particleDrawMs,
 		m_smooth.culledBatches, m_smooth.culledSprites, m_smooth.culledParticles,
-		m_smooth.gpuRingUploads
+		m_smooth.gpuRingUploads,
+		m_smooth.skippedVirt, m_smooth.skippedMvp
 	);
 
 	m_overlayLabel->setString(text.c_str());

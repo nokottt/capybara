@@ -1,5 +1,6 @@
 #include "GraphicsPipeline.hpp"
 #include "Config.hpp"
+#include "EngineSurgery.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -229,6 +230,7 @@ void GraphicsPipeline::applyPostProcess() {
 	if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
 	glActiveTexture(static_cast<GLenum>(prevActiveTex));
 	ccGLBindTexture2D(0);
+	EngineSurgery::get().invalidateMvpCache();
 }
 
 } // namespace capybara

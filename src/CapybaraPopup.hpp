@@ -35,6 +35,9 @@ private:
 
 	void onTabBtn(cocos2d::CCObject* sender);
 	void onToggleGpuRing(cocos2d::CCObject* sender);
+	void onToggleBatchFastDraw(cocos2d::CCObject* sender);
+	void onToggleMvpCache(cocos2d::CCObject* sender);
+	void onToggleFastZSort(cocos2d::CCObject* sender);
 	void onToggleBatchFast(cocos2d::CCObject* sender);
 	void onToggleInvisibleCull(cocos2d::CCObject* sender);
 	void onToggleParticleCull(cocos2d::CCObject* sender);

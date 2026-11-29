@@ -25,6 +25,8 @@ struct FrameMetrics {
 	uint32_t culledParticles = 0;
 	uint32_t gpuRingUploads = 0;
 	uint32_t gpuOrphanUploads = 0;
+	uint32_t skippedVirt = 0;
+	uint32_t skippedMvp = 0;
 };
 
 class Profiler {
@@ -53,6 +55,8 @@ public:
 	void incCulledParticle() { m_cur.culledParticles++; }
 	void incGpuRingUpload() { m_cur.gpuRingUploads++; }
 	void incGpuOrphanUpload() { m_cur.gpuOrphanUploads++; }
+	void addSkippedVirt(uint32_t n) { m_cur.skippedVirt += n; }
+	void incSkippedMvp() { m_cur.skippedMvp++; }
 
 	void attachOverlay(cocos2d::CCNode* parent);
 	void detachOverlay();
