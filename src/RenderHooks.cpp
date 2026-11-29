@@ -12,21 +12,25 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 
+#include "Benchmark.hpp"
 #include "CapybaraPopup.hpp"
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
+#include "GraphicsPipeline.hpp"
 #include "Profiler.hpp"
+#include "SimdMath.hpp"
 
 using namespace geode::prelude;
 using namespace capybara;
 
 $execute {
 	Settings::init();
-	log::info("[Capybara] v0.1.0 initialized.");
+	SimdMath::detect();
+	log::info("[Capybara] v0.2.0 initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 // =====================================================================
-// 1. UI Entry Points: Main Menu, Options Menu, Pause Menu + F8/F9 Keys
+// 1. UI Entry Points: Main Menu, Options, Pause Menu + F8/F9/F10 Keys
 // =====================================================================
 class $modify(CapybaraMenuLayer, MenuLayer) {
 	bool init() {
@@ -49,7 +53,7 @@ class $modify(CapybaraMenuLayer, MenuLayer) {
 	}
 
 	void onCapybaraBtn(CCObject*) {
-		CapybaraPopup::toggleOpen();
+		CapybaraPopup::toggleOpen(0);
 	}
 };
 
@@ -74,7 +78,7 @@ class $modify(CapybaraOptionsLayer, OptionsLayer) {
 	}
 
 	void onCapybaraBtn(CCObject*) {
-		CapybaraPopup::toggleOpen();
+		CapybaraPopup::toggleOpen(0);
 	}
 };
 
@@ -95,7 +99,7 @@ class $modify(CapybaraPauseLayer, PauseLayer) {
 	}
 
 	void onCapybaraBtn(CCObject*) {
-		CapybaraPopup::toggleOpen();
+		CapybaraPopup::toggleOpen(0);
 	}
 };
 
@@ -105,7 +109,9 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 			if (key == KEY_F8) {
 				Profiler::get().toggleOverlay();
 			} else if (key == KEY_F9) {
-				CapybaraPopup::toggleOpen();
+				CapybaraPopup::toggleOpen(0);
+			} else if (key == KEY_F10) {
+				BenchmarkManager::get().toggleLevelBenchmark();
 			}
 		}
 		return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
@@ -113,7 +119,7 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 };
 
 // =====================================================================
-// 2. Frame Lifecycle & GPU Ring Buffer Synchronization
+// 2. Frame Lifecycle, GPU Ring Sync & FidelityFX RCAS Post-Process
 // =====================================================================
 class $modify(CapybaraDirector, CCDirector) {
 	void drawScene() {
@@ -122,6 +128,7 @@ class $modify(CapybaraDirector, CCDirector) {
 
 		CCDirector::drawScene();
 
+		GraphicsPipeline::get().applyPostProcess();
 		GLAccelerator::get().endFrame();
 		Profiler::get().endFrame();
 	}
@@ -169,6 +176,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 	}
 
 	void onQuit() {
+		BenchmarkManager::get().abortLevelBenchmark();
 		Profiler::get().detachOverlay();
 		PlayLayer::onQuit();
 	}
@@ -179,7 +187,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 // =====================================================================
 class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 	void draw() {
-		if (Settings::batchFastPath.load(std::memory_order_relaxed)) {
+		if (Settings::useBatchFastPath()) {
 			if (!m_bVisible || !m_pobTextureAtlas || m_pobTextureAtlas->getTotalQuads() == 0) {
 				Profiler::get().incCulledBatch();
 				return;
@@ -192,7 +200,7 @@ class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 };
 
 // =====================================================================
-// 5. TextureAtlas GPU Ring Buffer / Buffer Orphaning Accelerator
+// 5. TextureAtlas GPU Ring Buffer, Buffer Orphaning & Anisotropic Filter
 // =====================================================================
 class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 	void drawNumberOfQuads(unsigned int n, unsigned int start) {
@@ -200,6 +208,11 @@ class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 			return;
 		}
 		Profiler::get().incDrawCall(n);
+
+		if (m_pTexture) {
+			ccGLBindTexture2D(m_pTexture->getName());
+			GraphicsPipeline::get().applyAnisotropy(m_pTexture->getName());
+		}
 
 		if (GLAccelerator::get().tryDrawAtlas(this, n, start)) {
 			return;
@@ -211,20 +224,23 @@ class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 };
 
 // =====================================================================
-// 6. Zero-Alpha & Hidden Batched Sprite Transform Culling (0% LDM)
+// 6. Zero-Alpha Culling & Redundant Opacity Skip (100% Zero-LDM)
 // =====================================================================
 class $modify(CapybaraSprite, CCSprite) {
+	void setOpacity(GLubyte opacity) {
+		if (Settings::useRedundantStateSkip() && m_pobBatchNode != nullptr && !m_bHasChildren) {
+			if (_realOpacity == opacity && _displayedOpacity == opacity && !m_bDirty) {
+				return;
+			}
+		}
+		CCSprite::setOpacity(opacity);
+	}
+
 	void updateTransform() {
-		if (Settings::invisibleCull.load(std::memory_order_relaxed) && m_pobBatchNode != nullptr && !m_bHasChildren) {
+		if (Settings::useInvisibleCull() && m_pobBatchNode != nullptr && !m_bHasChildren) {
 			const bool hidden = !m_bVisible || m_bShouldBeHidden || m_bDontDraw || (_displayedOpacity == 0);
 			if (hidden && m_pobTextureAtlas && m_pobTextureAtlas->m_pQuads && m_uAtlasIndex < m_pobTextureAtlas->m_uCapacity) {
-				auto& q = m_pobTextureAtlas->m_pQuads[m_uAtlasIndex];
-				const bool alreadyZeroed =
-					q.tl.vertices.x == 0.f && q.tl.vertices.y == 0.f &&
-					q.tr.vertices.x == 0.f && q.tr.vertices.y == 0.f &&
-					q.bl.vertices.x == 0.f && q.bl.vertices.y == 0.f &&
-					q.br.vertices.x == 0.f && q.br.vertices.y == 0.f;
-				if (alreadyZeroed) {
+				if (SimdMath::isQuadZeroed(m_pobTextureAtlas->m_pQuads[m_uAtlasIndex])) {
 					m_bDirty = false;
 					m_bRecursiveDirty = false;
 					Profiler::get().incCulledSprite();
@@ -254,7 +270,7 @@ class $modify(CapybaraParticleSystem, CCParticleSystem) {
 	}
 
 	void update(float dt) {
-		if (Settings::particleCull.load(std::memory_order_relaxed)) {
+		if (Settings::useParticleCull()) {
 			if (!m_bIsActive && m_uParticleCount == 0) {
 				Profiler::get().incCulledParticle();
 				return;
@@ -272,7 +288,7 @@ class $modify(CapybaraParticleSystem, CCParticleSystem) {
 
 class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
 	void draw() {
-		if (Settings::particleCull.load(std::memory_order_relaxed)) {
+		if (Settings::useParticleCull()) {
 			if (!m_bVisible || m_uParticleCount == 0 || m_uOpacity == 0) {
 				Profiler::get().incCulledParticle();
 				return;

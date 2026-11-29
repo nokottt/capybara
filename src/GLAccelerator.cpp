@@ -1,6 +1,7 @@
 #include "GLAccelerator.hpp"
 #include "Config.hpp"
 #include "Profiler.hpp"
+#include "SimdMath.hpp"
 
 #include <cstring>
 
@@ -162,7 +163,7 @@ void GLAccelerator::endFrame() {
 }
 
 bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned int start) {
-	if (!Settings::gpuRingBuffer.load(std::memory_order_relaxed)) {
+	if (!Settings::useGpuRing()) {
 		return false;
 	}
 	ensureInitialized();
@@ -190,7 +191,7 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 	}
 
 	const size_t globalByteOffset = m_frameIdx * SLOT_BYTES + alignedOffset;
-	std::memcpy(m_mappedBase + globalByteOffset, atlas->m_pQuads + start, bytesNeeded);
+	SimdMath::fastCopyQuads(m_mappedBase + globalByteOffset, atlas->m_pQuads + start, bytesNeeded);
 	m_slotOffset = alignedOffset + bytesNeeded;
 
 	ccGLBindTexture2D(atlas->m_pTexture->getName());
@@ -223,7 +224,7 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 }
 
 void GLAccelerator::tryOrphanAtlas(CCTextureAtlas* atlas) {
-	if (!Settings::gpuRingBuffer.load(std::memory_order_relaxed)) {
+	if (!Settings::useGpuRing()) {
 		return;
 	}
 	ensureInitialized();

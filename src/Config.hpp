@@ -14,7 +14,33 @@ struct Settings {
 	inline static std::atomic<bool> batchFastPath{true};
 	inline static std::atomic<bool> invisibleCull{true};
 	inline static std::atomic<bool> particleCull{true};
+	inline static std::atomic<bool> simdParticles{true};
+	inline static std::atomic<bool> redundantStateSkip{true};
 	inline static std::atomic<int> particleScale{100};
+	inline static std::atomic<int> rcasSharpening{0};
+	inline static std::atomic<int> anisotropyLevel{8};
+
+	// Temporary override used during automated A/B benchmark ("Stock OFF" pass)
+	inline static std::atomic<bool> forceStockMode{false};
+
+	static bool useGpuRing() {
+		return !forceStockMode.load(std::memory_order_relaxed) && gpuRingBuffer.load(std::memory_order_relaxed);
+	}
+	static bool useBatchFastPath() {
+		return !forceStockMode.load(std::memory_order_relaxed) && batchFastPath.load(std::memory_order_relaxed);
+	}
+	static bool useInvisibleCull() {
+		return !forceStockMode.load(std::memory_order_relaxed) && invisibleCull.load(std::memory_order_relaxed);
+	}
+	static bool useParticleCull() {
+		return !forceStockMode.load(std::memory_order_relaxed) && particleCull.load(std::memory_order_relaxed);
+	}
+	static bool useSimdParticles() {
+		return !forceStockMode.load(std::memory_order_relaxed) && simdParticles.load(std::memory_order_relaxed);
+	}
+	static bool useRedundantStateSkip() {
+		return !forceStockMode.load(std::memory_order_relaxed) && redundantStateSkip.load(std::memory_order_relaxed);
+	}
 
 	static void init() {
 		auto* mod = geode::Mod::get();
@@ -24,31 +50,37 @@ struct Settings {
 		batchFastPath.store(mod->getSettingValue<bool>("batch-fastpath"), std::memory_order_relaxed);
 		invisibleCull.store(mod->getSettingValue<bool>("invisible-cull"), std::memory_order_relaxed);
 		particleCull.store(mod->getSettingValue<bool>("particle-cull"), std::memory_order_relaxed);
+		simdParticles.store(mod->getSettingValue<bool>("simd-particles"), std::memory_order_relaxed);
+		redundantStateSkip.store(mod->getSettingValue<bool>("redundant-state-skip"), std::memory_order_relaxed);
 		particleScale.store(
 			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("particle-scale"), 25, 100)),
 			std::memory_order_relaxed
 		);
+		rcasSharpening.store(
+			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("rcas-sharpening"), 0, 100)),
+			std::memory_order_relaxed
+		);
+		anisotropyLevel.store(
+			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("anisotropy-level"), 0, 16)),
+			std::memory_order_relaxed
+		);
 
-		geode::listenForSettingChanges<bool>("profiler-overlay", [](bool v) {
-			profilerOverlay.store(v, std::memory_order_relaxed);
-		});
-		geode::listenForSettingChanges<bool>("profiler-compact", [](bool v) {
-			profilerCompact.store(v, std::memory_order_relaxed);
-		});
-		geode::listenForSettingChanges<bool>("gpu-ring-buffer", [](bool v) {
-			gpuRingBuffer.store(v, std::memory_order_relaxed);
-		});
-		geode::listenForSettingChanges<bool>("batch-fastpath", [](bool v) {
-			batchFastPath.store(v, std::memory_order_relaxed);
-		});
-		geode::listenForSettingChanges<bool>("invisible-cull", [](bool v) {
-			invisibleCull.store(v, std::memory_order_relaxed);
-		});
-		geode::listenForSettingChanges<bool>("particle-cull", [](bool v) {
-			particleCull.store(v, std::memory_order_relaxed);
-		});
+		geode::listenForSettingChanges<bool>("profiler-overlay", [](bool v) { profilerOverlay.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("profiler-compact", [](bool v) { profilerCompact.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("gpu-ring-buffer", [](bool v) { gpuRingBuffer.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("batch-fastpath", [](bool v) { batchFastPath.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("invisible-cull", [](bool v) { invisibleCull.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("particle-cull", [](bool v) { particleCull.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("simd-particles", [](bool v) { simdParticles.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("redundant-state-skip", [](bool v) { redundantStateSkip.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<int64_t>("particle-scale", [](int64_t v) {
 			particleScale.store(static_cast<int>(std::clamp<int64_t>(v, 25, 100)), std::memory_order_relaxed);
+		});
+		geode::listenForSettingChanges<int64_t>("rcas-sharpening", [](int64_t v) {
+			rcasSharpening.store(static_cast<int>(std::clamp<int64_t>(v, 0, 100)), std::memory_order_relaxed);
+		});
+		geode::listenForSettingChanges<int64_t>("anisotropy-level", [](int64_t v) {
+			anisotropyLevel.store(static_cast<int>(std::clamp<int64_t>(v, 0, 16)), std::memory_order_relaxed);
 		});
 	}
 
@@ -57,10 +89,10 @@ struct Settings {
 		geode::Mod::get()->setSettingValue<bool>(key, value);
 	}
 
-	static void setParticleScale(int value) {
-		int clamped = std::clamp(value, 25, 100);
-		particleScale.store(clamped, std::memory_order_relaxed);
-		geode::Mod::get()->setSettingValue<int64_t>("particle-scale", static_cast<int64_t>(clamped));
+	static void setInt(char const* key, std::atomic<int>& field, int value, int minV, int maxV) {
+		int clamped = std::clamp(value, minV, maxV);
+		field.store(clamped, std::memory_order_relaxed);
+		geode::Mod::get()->setSettingValue<int64_t>(key, static_cast<int64_t>(clamped));
 	}
 
 	static void resetDefaults() {
@@ -70,7 +102,11 @@ struct Settings {
 		setBool("batch-fastpath", batchFastPath, true);
 		setBool("invisible-cull", invisibleCull, true);
 		setBool("particle-cull", particleCull, true);
-		setParticleScale(100);
+		setBool("simd-particles", simdParticles, true);
+		setBool("redundant-state-skip", redundantStateSkip, true);
+		setInt("particle-scale", particleScale, 100, 25, 100);
+		setInt("rcas-sharpening", rcasSharpening, 0, 0, 100);
+		setInt("anisotropy-level", anisotropyLevel, 8, 0, 16);
 	}
 };
 

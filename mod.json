@@ -6,9 +6,9 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.1.0",
+	"version": "v0.2.0",
 	"developer": "nokottt",
-	"description": "Universal zero-LDM performance & graphics optimizer for Geometry Dash with a clean settings UI and live frame profiler.",
+	"description": "Universal zero-LDM performance & graphics optimizer for Geometry Dash with GPU ring buffers, SIMD acceleration, FidelityFX RCAS sharpening, live profiler (F8), tabbed UI (F9), and built-in A/B benchmark suite (F10).",
 	"links": {
 		"source": "https://github.com/nokottt/capybara"
 	},
@@ -55,6 +55,18 @@
 			"description": "Skip updates and draws for sleeping, invisible, or zero-opacity particle systems.",
 			"default": true
 		},
+		"simd-particles": {
+			"type": "bool",
+			"name": "SIMD Particle Acceleration (AVX2/SSE2)",
+			"description": "Accelerate particle quad color/alpha updates with runtime-dispatched AVX2/SSE2 vector instructions.",
+			"default": true
+		},
+		"redundant-state-skip": {
+			"type": "bool",
+			"name": "Redundant Opacity/Color Skip",
+			"description": "Avoid dirtying sprites when setOpacity is called repeatedly with the exact same value.",
+			"default": true
+		},
 		"particle-scale": {
 			"type": "int",
 			"name": "Particle Density (%)",
@@ -66,6 +78,26 @@
 				"slider": true,
 				"slider-step": 25
 			}
+		},
+		"rcas-sharpening": {
+			"type": "int",
+			"name": "FidelityFX RCAS Sharpening (%)",
+			"description": "AMD FidelityFX Contrast Adaptive Sharpening post-process pass (0% = Off, 25-100% = Crisp Showcase Sharpening).",
+			"default": 0,
+			"min": 0,
+			"max": 100,
+			"control": {
+				"slider": true,
+				"slider-step": 25
+			}
+		},
+		"anisotropy-level": {
+			"type": "int",
+			"name": "Anisotropic Filtering (0/4/8/16x)",
+			"description": "Apply hardware anisotropic filtering to GD sprite textures for crisper rotated and scaled visuals.",
+			"default": 8,
+			"min": 0,
+			"max": 16
 		}
 	}
 }

@@ -1,6 +1,8 @@
 #include "Profiler.hpp"
+#include "Benchmark.hpp"
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
+#include "SimdMath.hpp"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -51,6 +53,20 @@ void Profiler::beginFrame() {
 	m_smooth.culledParticles = m_cur.culledParticles;
 	m_smooth.gpuRingUploads = m_cur.gpuRingUploads;
 	m_smooth.gpuOrphanUploads = m_cur.gpuOrphanUploads;
+
+	if (m_cur.frameMs > 0.0 && m_cur.frameMs < 1000.0) {
+		BenchmarkManager::get().recordFrameSample(FrameSample{
+			m_cur.frameMs,
+			m_cur.gameUpdateMs,
+			m_cur.moveActionsMs,
+			m_cur.areaActionsMs,
+			m_cur.visibilityMs,
+			m_cur.batchDrawMs,
+			m_cur.particleUpdateMs + m_cur.particleDrawMs,
+			m_cur.drawCalls,
+			m_cur.quadsDrawn
+		});
+	}
 
 	m_cur = FrameMetrics{};
 }
@@ -139,35 +155,40 @@ void Profiler::updateOverlayText() {
 
 	const char* backend = GLAccelerator::get().backendName();
 	const bool compact = Settings::profilerCompact.load(std::memory_order_relaxed);
+	const bool benching = BenchmarkManager::get().isLevelBenchActive();
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
 
+	std::string header = benching
+		? fmt::format("REC BENCH {:.1f}s [F10] | {}", BenchmarkManager::get().levelBenchRemainingSec(), backend)
+		: fmt::format("Capybara v0.2 [F8/F9/F10] | {}", backend);
+
 	if (compact) {
-		m_overlayBg->setContentSize({ 188.f, 38.f });
+		m_overlayBg->setContentSize({ 200.f, 38.f });
 		m_overlayBg->setPosition({ 6.f, winSize.height - 44.f });
 		m_overlayLabel->setPosition({ 6.f, 34.f });
 
 		std::string text = fmt::format(
-			"Capybara [F8/F9] | {}\n"
+			"{}\n"
 			"FPS: {:.0f} (1%: {:.0f}) | Draws: {}",
-			backend, fps, onePercentLow, m_smooth.drawCalls
+			header, fps, onePercentLow, m_smooth.drawCalls
 		);
 		m_overlayLabel->setString(text.c_str());
 		return;
 	}
 
-	m_overlayBg->setContentSize({ 205.f, 118.f });
+	m_overlayBg->setContentSize({ 214.f, 118.f });
 	m_overlayBg->setPosition({ 6.f, winSize.height - 124.f });
 	m_overlayLabel->setPosition({ 6.f, 114.f });
 
 	std::string text = fmt::format(
-		"Capybara v0.1 [F8/F9] | {}\n"
+		"{}\n"
 		"FPS: {:.0f} (1% low: {:.0f}) | {:.2f}ms\n"
 		"Draws: {} | Quads: {}\n"
 		"Update: {:.2f}ms | Move: {:.2f}ms\n"
 		"Area: {:.2f}ms | Vis: {:.2f}ms\n"
 		"Batch: {:.2f}ms | Part: {:.2f}/{:.2f}ms\n"
 		"Cull B/S/P: {}/{}/{} | Ring: {}",
-		backend,
+		header,
 		fps, onePercentLow, avgMs,
 		m_smooth.drawCalls, m_smooth.quadsDrawn,
 		m_smooth.gameUpdateMs, m_smooth.moveActionsMs,

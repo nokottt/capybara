@@ -1,7 +1,10 @@
 #include "CapybaraPopup.hpp"
+#include "Benchmark.hpp"
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
+#include "GraphicsPipeline.hpp"
 #include "Profiler.hpp"
+#include "SimdMath.hpp"
 
 #include <fmt/format.h>
 
@@ -9,9 +12,9 @@ using namespace geode::prelude;
 
 namespace capybara {
 
-CapybaraPopup* CapybaraPopup::create() {
+CapybaraPopup* CapybaraPopup::create(int initialTab) {
 	auto* ret = new CapybaraPopup();
-	if (ret && ret->init()) {
+	if (ret && ret->init(initialTab)) {
 		ret->autorelease();
 		return ret;
 	}
@@ -19,12 +22,12 @@ CapybaraPopup* CapybaraPopup::create() {
 	return nullptr;
 }
 
-void CapybaraPopup::toggleOpen() {
+void CapybaraPopup::toggleOpen(int initialTab) {
 	if (s_active) {
 		s_active->onClose(nullptr);
 		return;
 	}
-	if (auto* popup = CapybaraPopup::create()) {
+	if (auto* popup = CapybaraPopup::create(initialTab)) {
 		popup->show();
 	}
 }
@@ -35,110 +38,208 @@ CapybaraPopup::~CapybaraPopup() {
 	}
 }
 
-bool CapybaraPopup::init() {
-	if (!Popup::init(440.f, 290.f, "GJ_square02.png")) {
+bool CapybaraPopup::init(int initialTab) {
+	if (!Popup::init(450.f, 300.f, "GJ_square02.png")) {
 		return false;
 	}
 
 	s_active = this;
 	GLAccelerator::get().ensureInitialized();
+	GraphicsPipeline::get().ensureInitialized();
+	SimdMath::detect();
 
 	this->setTitle("Capybara");
 
-	auto* subtitle = CCLabelBMFont::create("Universal Zero-LDM Performance & Graphics Optimizer  [F9]", "chatFont.fnt");
-	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 46.f });
-	subtitle->setScale(0.55f);
+	auto* subtitle = CCLabelBMFont::create("Universal Optimizer, Graphics & Benchmark Suite  [F8 HUD | F9 Menu | F10 Bench]", "chatFont.fnt");
+	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 44.f });
+	subtitle->setScale(0.49f);
 	subtitle->setColor({ 175, 225, 255 });
 	m_mainLayer->addChild(subtitle);
 
-	// Left & Right section panels
-	auto* leftPanel = CCScale9Sprite::create("square02_small.png");
-	leftPanel->setContentSize({ 202.f, 168.f });
-	leftPanel->setPosition({ 113.f, 146.f });
-	leftPanel->setOpacity(95);
-	m_mainLayer->addChild(leftPanel);
+	// Content backdrop
+	auto* contentBg = CCScale9Sprite::create("square02_small.png");
+	contentBg->setContentSize({ 422.f, 166.f });
+	contentBg->setPosition({ m_size.width * 0.5f, 134.f });
+	contentBg->setOpacity(95);
+	m_mainLayer->addChild(contentBg);
 
-	auto* rightPanel = CCScale9Sprite::create("square02_small.png");
-	rightPanel->setContentSize({ 202.f, 168.f });
-	rightPanel->setPosition({ 327.f, 146.f });
-	rightPanel->setOpacity(95);
-	m_mainLayer->addChild(rightPanel);
+	buildTabs();
 
-	auto* leftHeader = CCLabelBMFont::create("ENGINE & GPU", "goldFont.fnt");
-	leftHeader->setPosition({ 113.f, 218.f });
-	leftHeader->setScale(0.52f);
-	m_mainLayer->addChild(leftHeader);
+	for (int i = 0; i < 3; ++i) {
+		m_pages[i] = CCNode::create();
+		m_pages[i]->setPosition({ 0.f, 0.f });
+		m_mainLayer->addChild(m_pages[i], 5);
+	}
 
-	auto* rightHeader = CCLabelBMFont::create("GRAPHICS & HUD", "goldFont.fnt");
-	rightHeader->setPosition({ 327.f, 218.f });
-	rightHeader->setScale(0.52f);
-	m_mainLayer->addChild(rightHeader);
-
-	auto* menu = CCMenu::create();
-	menu->setPosition({ 0.f, 0.f });
-	m_mainLayer->addChild(menu);
-
-	// Left Column: Engine & GPU
-	addToggleRow(menu, 26.f, 190.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
-	addToggleRow(menu, 26.f, 156.f, "Empty Batch Skip", Settings::batchFastPath.load(), menu_selector(CapybaraPopup::onToggleBatchFast), 2);
-	addToggleRow(menu, 26.f, 122.f, "Zero-Alpha Cull", Settings::invisibleCull.load(), menu_selector(CapybaraPopup::onToggleInvisibleCull), 3);
-	addToggleRow(menu, 26.f, 88.f,  "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
-
-	// Right Column: Graphics & HUD
-	addToggleRow(menu, 240.f, 190.f, "Live Profiler [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(menu, 240.f, 156.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
-
-	// Particle Density Selector Row
-	auto* pTitle = CCLabelBMFont::create("Particle Density:", "bigFont.fnt");
-	pTitle->setAnchorPoint({ 0.f, 0.5f });
-	pTitle->setPosition({ 238.f, 122.f });
-	pTitle->setScale(0.36f);
-	m_mainLayer->addChild(pTitle);
-
-	auto* scaleBg = ButtonSprite::create("100%", 48, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.55f);
-	auto* scaleBtn = CCMenuItemSpriteExtra::create(scaleBg, this, menu_selector(CapybaraPopup::onCycleParticleScale));
-	scaleBtn->setPosition({ 382.f, 122.f });
-	menu->addChild(scaleBtn);
-
-	m_particleScaleLabel = CCLabelBMFont::create("", "chatFont.fnt");
-	m_particleScaleLabel->setPosition({ 327.f, 101.f });
-	m_particleScaleLabel->setScale(0.45f);
-	m_particleScaleLabel->setColor({ 190, 210, 230 });
-	m_mainLayer->addChild(m_particleScaleLabel);
-	refreshParticleScaleLabel();
-
-	// Reset button
-	auto* resetSpr = ButtonSprite::create("Reset Defaults", 110, true, "goldFont.fnt", "GJ_button_06.png", 24.f, 0.5f);
-	auto* resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CapybaraPopup::onResetDefaults));
-	resetBtn->setPosition({ 327.f, 78.f });
-	menu->addChild(resetBtn);
+	buildPerformanceTab(m_pages[0]);
+	buildGraphicsTab(m_pages[1]);
+	buildBenchmarkTab(m_pages[2]);
 
 	// Bottom Hardware Status Bar
 	auto* statusPanel = CCScale9Sprite::create("square02_small.png");
-	statusPanel->setContentSize({ 416.f, 34.f });
-	statusPanel->setPosition({ m_size.width * 0.5f, 34.f });
-	statusPanel->setOpacity(125);
+	statusPanel->setContentSize({ 422.f, 30.f });
+	statusPanel->setPosition({ m_size.width * 0.5f, 28.f });
+	statusPanel->setOpacity(130);
 	m_mainLayer->addChild(statusPanel);
 
 	auto& gl = GLAccelerator::get();
 	std::string gpu = gl.gpuRenderer();
-	if (gpu.size() > 36) {
-		gpu = gpu.substr(0, 36) + "...";
+	if (gpu.size() > 30) {
+		gpu = gpu.substr(0, 30) + "...";
 	}
 	std::string statusText = fmt::format(
-		"GPU: {}  |  Backend: {}  |  v0.1.0",
-		gpu, gl.backendName()
+		"GPU: {} | {} | SIMD: {} | v0.2.0",
+		gpu, gl.backendName(), SimdMath::simdName()
 	);
 	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
-	statusLbl->setPosition({ m_size.width * 0.5f, 34.f });
-	statusLbl->setScale(0.52f);
+	statusLbl->setPosition({ m_size.width * 0.5f, 28.f });
+	statusLbl->setScale(0.49f);
 	statusLbl->setColor({ 155, 255, 195 });
 	m_mainLayer->addChild(statusLbl);
 
+	switchTab(std::clamp(initialTab, 0, 2));
 	return true;
 }
 
+void CapybaraPopup::buildTabs() {
+	auto* tabMenu = CCMenu::create();
+	tabMenu->setPosition({ 0.f, 0.f });
+	m_mainLayer->addChild(tabMenu, 10);
+
+	const char* names[3] = { "Performance", "Graphics", "Benchmark" };
+	const float xs[3] = { 96.f, 225.f, 354.f };
+
+	for (int i = 0; i < 3; ++i) {
+		m_tabSprites[i] = ButtonSprite::create(names[i], 106, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.52f);
+		auto* btn = CCMenuItemSpriteExtra::create(m_tabSprites[i], this, menu_selector(CapybaraPopup::onTabBtn));
+		btn->setPosition({ xs[i], 234.f });
+		btn->setTag(i);
+		tabMenu->addChild(btn);
+	}
+}
+
+void CapybaraPopup::switchTab(int tabIdx) {
+	m_currentTab = tabIdx;
+	for (int i = 0; i < 3; ++i) {
+		if (m_pages[i]) {
+			m_pages[i]->setVisible(i == tabIdx);
+		}
+		if (m_tabSprites[i]) {
+			m_tabSprites[i]->setColor(i == tabIdx ? ccc3(255, 255, 255) : ccc3(155, 165, 185));
+			m_tabSprites[i]->setOpacity(i == tabIdx ? 255 : 200);
+		}
+	}
+	if (tabIdx == 2 && m_benchPreviewLabel) {
+		m_benchPreviewLabel->setString(BenchmarkManager::get().lastReportShort().c_str());
+	}
+}
+
+void CapybaraPopup::buildPerformanceTab(CCNode* page) {
+	auto* menu = CCMenu::create();
+	menu->setPosition({ 0.f, 0.f });
+	page->addChild(menu);
+
+	// Left column
+	addToggleRow(page, menu, 24.f, 192.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
+	addToggleRow(page, menu, 24.f, 154.f, "Empty Batch Skip", Settings::batchFastPath.load(), menu_selector(CapybaraPopup::onToggleBatchFast), 2);
+	addToggleRow(page, menu, 24.f, 116.f, "Zero-Alpha Cull", Settings::invisibleCull.load(), menu_selector(CapybaraPopup::onToggleInvisibleCull), 3);
+
+	// Right column
+	addToggleRow(page, menu, 232.f, 192.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
+	addToggleRow(page, menu, 232.f, 154.f, "SIMD Ring Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
+	addToggleRow(page, menu, 232.f, 116.f, "Redundant State Skip", Settings::redundantStateSkip.load(), menu_selector(CapybaraPopup::onToggleRedundantSkip), 8);
+
+	auto* note = CCLabelBMFont::create("All Performance options are 100% Zero-LDM (identical visuals, pure CPU/GPU optimization).", "chatFont.fnt");
+	note->setPosition({ m_size.width * 0.5f, 74.f });
+	note->setScale(0.47f);
+	note->setColor({ 180, 235, 200 });
+	page->addChild(note);
+}
+
+void CapybaraPopup::buildGraphicsTab(CCNode* page) {
+	auto* menu = CCMenu::create();
+	menu->setPosition({ 0.f, 0.f });
+	page->addChild(menu);
+
+	// Left column: HUD toggles
+	addToggleRow(page, menu, 24.f, 192.f, "Live Profiler [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 24.f, 154.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+
+	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 24.f, 0.48f);
+	auto* resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CapybaraPopup::onResetDefaults));
+	resetBtn->setPosition({ 114.f, 92.f });
+	menu->addChild(resetBtn);
+
+	// Right column: Graphics quality & post-processing controls
+	auto addCycleControl = [&](float y, char const* title, cocos2d::SEL_MenuHandler cb, CCLabelBMFont*& outValLabel, int infoTag) {
+		auto* lbl = CCLabelBMFont::create(title, "bigFont.fnt");
+		lbl->setAnchorPoint({ 0.f, 0.5f });
+		lbl->setPosition({ 230.f, y + 6.f });
+		lbl->setScale(0.35f);
+		page->addChild(lbl);
+
+		outValLabel = CCLabelBMFont::create("", "chatFont.fnt");
+		outValLabel->setAnchorPoint({ 0.f, 0.5f });
+		outValLabel->setPosition({ 230.f, y - 9.f });
+		outValLabel->setScale(0.45f);
+		outValLabel->setColor({ 175, 225, 255 });
+		page->addChild(outValLabel);
+
+		auto* btnSpr = ButtonSprite::create("Change", 54, true, "goldFont.fnt", "GJ_button_04.png", 22.f, 0.46f);
+		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, cb);
+		btn->setPosition({ 374.f, y });
+		menu->addChild(btn);
+
+		auto* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
+		infoSpr->setScale(0.5f);
+		auto* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(CapybaraPopup::onInfoButton));
+		infoBtn->setPosition({ 414.f, y });
+		infoBtn->setTag(infoTag);
+		menu->addChild(infoBtn);
+	};
+
+	addCycleControl(190.f, "FidelityFX RCAS", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
+	addCycleControl(146.f, "Anisotropic Filter", menu_selector(CapybaraPopup::onCycleAniso), m_anisoLabel, 10);
+	addCycleControl(102.f, "Particle Density", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
+
+	refreshGraphicsLabels();
+}
+
+void CapybaraPopup::buildBenchmarkTab(CCNode* page) {
+	auto* menu = CCMenu::create();
+	menu->setPosition({ 0.f, 0.f });
+	page->addChild(menu);
+
+	auto* stressSpr = ButtonSprite::create("Quick Stress Bench (A/B)", 175, true, "goldFont.fnt", "GJ_button_01.png", 26.f, 0.5f);
+	auto* stressBtn = CCMenuItemSpriteExtra::create(stressSpr, this, menu_selector(CapybaraPopup::onRunStressBench));
+	stressBtn->setPosition({ 122.f, 192.f });
+	menu->addChild(stressBtn);
+
+	auto* levelSpr = ButtonSprite::create("Bench This Level (15s) [F10]", 185, true, "goldFont.fnt", "GJ_button_02.png", 26.f, 0.46f);
+	auto* levelBtn = CCMenuItemSpriteExtra::create(levelSpr, this, menu_selector(CapybaraPopup::onRunLevelBench));
+	levelBtn->setPosition({ 326.f, 192.f });
+	menu->addChild(levelBtn);
+
+	auto* reportBox = CCScale9Sprite::create("square02_small.png");
+	reportBox->setContentSize({ 398.f, 82.f });
+	reportBox->setPosition({ m_size.width * 0.5f, 128.f });
+	reportBox->setOpacity(135);
+	page->addChild(reportBox);
+
+	m_benchPreviewLabel = CCLabelBMFont::create(BenchmarkManager::get().lastReportShort().c_str(), "chatFont.fnt");
+	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 128.f });
+	m_benchPreviewLabel->setScale(0.5f);
+	m_benchPreviewLabel->setAlignment(kCCTextAlignmentCenter);
+	page->addChild(m_benchPreviewLabel);
+
+	auto* copySpr = ButtonSprite::create("Copy Full Report to Clipboard", 195, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.48f);
+	auto* copyBtn = CCMenuItemSpriteExtra::create(copySpr, this, menu_selector(CapybaraPopup::onCopyBenchReport));
+	copyBtn->setPosition({ m_size.width * 0.5f, 69.f });
+	menu->addChild(copyBtn);
+}
+
 void CapybaraPopup::addToggleRow(
+	CCNode* parent,
 	CCMenu* menu,
 	float x,
 	float y,
@@ -148,31 +249,43 @@ void CapybaraPopup::addToggleRow(
 	int infoTag
 ) {
 	auto* toggler = CCMenuItemToggler::createWithStandardSprites(this, toggleCb, 0.65f);
-	toggler->setPosition({ x + 8.f, y });
+	toggler->setPosition({ x + 10.f, y });
 	toggler->toggle(initialVal);
 	menu->addChild(toggler);
 
 	auto* lbl = CCLabelBMFont::create(label, "bigFont.fnt");
 	lbl->setAnchorPoint({ 0.f, 0.5f });
-	lbl->setPosition({ x + 26.f, y });
-	lbl->setScale(0.36f);
-	m_mainLayer->addChild(lbl);
+	lbl->setPosition({ x + 28.f, y });
+	lbl->setScale(0.35f);
+	parent->addChild(lbl);
 
 	auto* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-	infoSpr->setScale(0.52f);
+	infoSpr->setScale(0.5f);
 	auto* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(CapybaraPopup::onInfoButton));
-	infoBtn->setPosition({ x + 174.f, y });
+	infoBtn->setPosition({ x + 184.f, y });
 	infoBtn->setTag(infoTag);
 	menu->addChild(infoBtn);
 }
 
-void CapybaraPopup::refreshParticleScaleLabel() {
-	if (!m_particleScaleLabel) {
-		return;
+void CapybaraPopup::refreshGraphicsLabels() {
+	if (m_rcasLabel) {
+		int v = Settings::rcasSharpening.load(std::memory_order_relaxed);
+		m_rcasLabel->setString(v == 0 ? "Off (Native)" : fmt::format("{}% Sharpening", v).c_str());
 	}
-	int pct = Settings::particleScale.load(std::memory_order_relaxed);
-	std::string s = fmt::format("Current: {}% ({})", pct, pct == 100 ? "Vanilla" : "Scaled");
-	m_particleScaleLabel->setString(s.c_str());
+	if (m_anisoLabel) {
+		int v = Settings::anisotropyLevel.load(std::memory_order_relaxed);
+		m_anisoLabel->setString(v <= 1 ? "Off (1x)" : fmt::format("{}x Hardware AF", v).c_str());
+	}
+	if (m_particleScaleLabel) {
+		int v = Settings::particleScale.load(std::memory_order_relaxed);
+		m_particleScaleLabel->setString(fmt::format("{}% ({})", v, v == 100 ? "Vanilla" : "Scaled").c_str());
+	}
+}
+
+void CapybaraPopup::onTabBtn(CCObject* sender) {
+	if (sender) {
+		switchTab(sender->getTag());
+	}
 }
 
 void CapybaraPopup::onToggleGpuRing(CCObject* sender) {
@@ -195,6 +308,16 @@ void CapybaraPopup::onToggleParticleCull(CCObject* sender) {
 	Settings::setBool("particle-cull", Settings::particleCull, !t->isToggled());
 }
 
+void CapybaraPopup::onToggleSimd(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("simd-particles", Settings::simdParticles, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleRedundantSkip(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("redundant-state-skip", Settings::redundantStateSkip, !t->isToggled());
+}
+
 void CapybaraPopup::onToggleProfiler(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("profiler-overlay", Settings::profilerOverlay, !t->isToggled());
@@ -210,16 +333,49 @@ void CapybaraPopup::onToggleCompact(CCObject* sender) {
 void CapybaraPopup::onCycleParticleScale(CCObject*) {
 	int cur = Settings::particleScale.load(std::memory_order_relaxed);
 	int next = (cur <= 25) ? 100 : (cur - 25);
-	Settings::setParticleScale(next);
-	refreshParticleScaleLabel();
+	Settings::setInt("particle-scale", Settings::particleScale, next, 25, 100);
+	refreshGraphicsLabels();
+}
+
+void CapybaraPopup::onCycleRcas(CCObject*) {
+	int cur = Settings::rcasSharpening.load(std::memory_order_relaxed);
+	int next = (cur >= 100) ? 0 : (cur + 25);
+	Settings::setInt("rcas-sharpening", Settings::rcasSharpening, next, 0, 100);
+	refreshGraphicsLabels();
+}
+
+void CapybaraPopup::onCycleAniso(CCObject*) {
+	int cur = Settings::anisotropyLevel.load(std::memory_order_relaxed);
+	int next = 0;
+	if (cur <= 1) next = 4;
+	else if (cur <= 4) next = 8;
+	else if (cur <= 8) next = 16;
+	else next = 0;
+	Settings::setInt("anisotropy-level", Settings::anisotropyLevel, next, 0, 16);
+	refreshGraphicsLabels();
 }
 
 void CapybaraPopup::onResetDefaults(CCObject*) {
 	Settings::resetDefaults();
+	int tab = m_currentTab;
 	this->onClose(nullptr);
-	if (auto* popup = CapybaraPopup::create()) {
+	if (auto* popup = CapybaraPopup::create(tab)) {
 		popup->show();
 	}
+}
+
+void CapybaraPopup::onRunStressBench(CCObject*) {
+	this->onClose(nullptr);
+	BenchmarkManager::get().startStressBenchmark();
+}
+
+void CapybaraPopup::onRunLevelBench(CCObject*) {
+	this->onClose(nullptr);
+	BenchmarkManager::get().toggleLevelBenchmark();
+}
+
+void CapybaraPopup::onCopyBenchReport(CCObject*) {
+	BenchmarkManager::get().copyLastReportToClipboard();
 }
 
 void CapybaraPopup::onInfoButton(CCObject* sender) {
@@ -229,15 +385,15 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 	switch (tag) {
 		case 1:
 			title = "GPU Ring Buffer";
-			desc = "Streams dirty <cy>CCTextureAtlas</c> quads via a triple-buffered <cg>OpenGL 4.4 Persistent Mapped</c> VRAM buffer with fences. Eliminates NVIDIA/AMD <cr>glBufferSubData</c> driver stalls. Automatically falls back to Buffer Orphaning on older GPUs.";
+			desc = "Streams dirty <cy>CCTextureAtlas</c> quads via a triple-buffered <cg>OpenGL 4.4 Persistent Mapped</c> VRAM buffer with fences. Eliminates <cr>glBufferSubData</c> driver stalls. Auto-falls back to Buffer Orphaning on older GPUs.";
 			break;
 		case 2:
 			title = "Empty Batch Fast-Path";
-			desc = "Skips empty or hidden <cy>CCSpriteBatchNode</c> draw calls before Cocos2d-x touches OpenGL blend/shader/texture state.";
+			desc = "Skips empty or hidden <cy>CCSpriteBatchNode</c> draws before Cocos2d-x touches OpenGL state.";
 			break;
 		case 3:
 			title = "Zero-Alpha & Hidden Cull";
-			desc = "Skips redundant matrix math and prevents atlas re-uploads for batched sprites that are already hidden or have <cy>0 opacity</c>. <cg>Zero visual change (not LDM!)</c>.";
+			desc = "Skips redundant matrix math and atlas re-uploads for batched sprites that are already hidden or have <cy>0 opacity</c>. <cg>100% Zero-LDM</c>.";
 			break;
 		case 4:
 			title = "Smart Particle Cull";
@@ -245,14 +401,34 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 			break;
 		case 5:
 			title = "Live Performance Profiler";
-			desc = "Shows live <cg>FPS</c>, <cy>1% Low</c>, <cb>Draw Calls</c>, and exact millisecond breakdown of GD frame phases in PlayLayer. Press <cg>F8</c> anytime to toggle.";
+			desc = "Shows live <cg>FPS</c>, <cy>1% Low</c>, <cb>Draw Calls</c>, and millisecond phase timings in PlayLayer. Press <cg>F8</c> anytime.";
 			break;
 		case 6:
 			title = "Compact HUD Mode";
-			desc = "Switches the <cg>F8</c> profiler overlay to a clean 2-line minimal display (ideal while recording showcases).";
+			desc = "Minimal 2-line FPS + Draw Call overlay ideal for clean showcase recordings.";
+			break;
+		case 7:
+			title = "SIMD Ring Copy (AVX2/SSE2)";
+			desc = "Uses runtime-detected <cg>AVX2 256-bit non-temporal stores</c> to stream vertex quads directly to VRAM without polluting CPU caches. Auto-falls back on older CPUs.";
+			break;
+		case 8:
+			title = "Redundant Opacity Skip";
+			desc = "Prevents dirtying batched sprites when GD triggers repeatedly call <cy>setOpacity</c> with the exact same value.";
+			break;
+		case 9:
+			title = "AMD FidelityFX RCAS";
+			desc = "Contrast-Adaptive Sharpening post-process pass in OpenGL 3.3 GLSL. Makes 1080p/1440p showcases razor-sharp without halo artifacts.";
+			break;
+		case 10:
+			title = "Anisotropic Filtering";
+			desc = "Applies hardware <cg>4x/8x/16x Anisotropic Filtering</c> to GD sprite textures for cleaner rotated & scaled blocks.";
+			break;
+		case 11:
+			title = "Particle Density";
+			desc = "Optionally scales max particle counts on newly created emitters (<cg>100% = full vanilla visuals</c>).";
 			break;
 		default:
-			desc = "Capybara Performance Optimizer for Geometry Dash.";
+			desc = "Capybara Performance & Graphics Optimizer.";
 			break;
 	}
 	FLAlertLayer::create(title, desc, "OK")->show();
