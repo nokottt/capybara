@@ -464,18 +464,10 @@ void BenchmarkManager::publishReport(std::string const& shortSummary, std::strin
 	m_lastReportShort = shortSummary;
 	m_lastReportFull = fullReport;
 
-	// Save report to Geode config directory
-	try {
-		auto dir = Mod::get()->getConfigDir();
-		std::filesystem::create_directories(dir);
-		auto filePath = dir / "benchmark_latest.txt";
-		std::ofstream out(filePath, std::ios::out | std::ios::trunc);
-		if (out.is_open()) {
-			out << fullReport;
-			out.close();
-		}
-	} catch (...) {
-	}
+	// Save report to Geode config directory using Geode's cross-platform file API
+	auto dir = Mod::get()->getConfigDir();
+	(void)geode::utils::file::createDirectoryAll(dir);
+	(void)geode::utils::file::writeString(dir / "benchmark_latest.txt", fullReport);
 
 	// Copy full report directly to clipboard for easy sharing!
 	geode::utils::clipboard::write(fullReport);
