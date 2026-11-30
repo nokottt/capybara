@@ -55,7 +55,6 @@ class $modify(CapybaraShaderFixLayer, ShaderLayer) {
 
 	void visit() {
 		capybara::ScopedTimer t(&capybara::Profiler::addShaders);
-		capybara::FsrScalerModule::get().beginShaderLayerPass();
 
 		const int scalePct = capybara::Settings::effectiveShaderResScale();
 		if (scalePct < 0) {
@@ -63,7 +62,7 @@ class $modify(CapybaraShaderFixLayer, ShaderLayer) {
 			m_state.m_usesShaders = false;
 			ShaderLayer::visit();
 			m_state.m_usesShaders = savedUses;
-			capybara::FsrScalerModule::get().endShaderLayerPass();
+			capybara::FsrScalerModule::get().reapplyScaledViewport();
 			return;
 		}
 
@@ -74,11 +73,11 @@ class $modify(CapybaraShaderFixLayer, ShaderLayer) {
 			director->m_fContentScaleFactor = applied;
 			ShaderLayer::visit();
 			director->m_fContentScaleFactor = saved;
-			capybara::FsrScalerModule::get().endShaderLayerPass();
+			capybara::FsrScalerModule::get().reapplyScaledViewport();
 			return;
 		}
 
 		ShaderLayer::visit();
-		capybara::FsrScalerModule::get().endShaderLayerPass();
+		capybara::FsrScalerModule::get().reapplyScaledViewport();
 	}
 };

@@ -306,7 +306,6 @@ void FsrScalerModule::applyAnisotropy(GLuint textureId) {
 void FsrScalerModule::beginScaledPass() {
 	m_scalePassActive = false;
 	m_postProcessedThisFrame = false;
-	m_shaderLayerDepth = 0;
 
 	int scalePct = Settings::effectiveRenderScale();
 	if (scalePct >= 100) return;
@@ -315,29 +314,18 @@ void FsrScalerModule::beginScaledPass() {
 	ensureInitialized();
 	if (!m_rcasReady || m_rcasProgram == 0) return;
 
-	auto* dir = CCDirector::sharedDirector();
-	auto* glView = dir ? dir->getOpenGLView() : nullptr;
-	if (!dir || !glView) return;
-
-	auto const& vpRect = glView->getViewPortRect();
-	m_fullViewport[0] = static_cast<GLint>(std::lround(vpRect.origin.x));
-	m_fullViewport[1] = static_cast<GLint>(std::lround(vpRect.origin.y));
-	m_fullViewport[2] = static_cast<GLint>(std::lround(vpRect.size.width));
-	m_fullViewport[3] = static_cast<GLint>(std::lround(vpRect.size.height));
-	if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) {
-		auto frameSz = glView->getFrameSize();
-		m_fullViewport[0] = 0;
-		m_fullViewport[1] = 0;
-		m_fullViewport[2] = static_cast<GLint>(std::lround(frameSz.width));
-		m_fullViewport[3] = static_cast<GLint>(std::lround(frameSz.height));
-		if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) return;
+	// Ensure GL_VIEWPORT reflects the canonical full-screen viewport before sampling it
+	if (auto* dir = CCDirector::sharedDirector()) {
+		dir->setViewport();
 	}
+
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
+	glGetIntegerv(GL_VIEWPORT, m_fullViewport);
+	if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) return;
 
 	GLsizei targetW = std::max<GLsizei>(320, (m_fullViewport[2] * scalePct) / 100);
 	GLsizei targetH = std::max<GLsizei>(180, (m_fullViewport[3] * scalePct) / 100);
 	if (!ensureScaleFbo(targetW, targetH)) return;
-
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
 
 	m_scaleRatioX = static_cast<float>(m_scaledW) / static_cast<float>(m_fullViewport[2]);
 	m_scaleRatioY = static_cast<float>(m_scaledH) / static_cast<float>(m_fullViewport[3]);
@@ -348,44 +336,41 @@ void FsrScalerModule::beginScaledPass() {
 	m_scalePassActive = true;
 }
 
-void FsrScalerModule::endShaderLayerPass() {
-	if (m_shaderLayerDepth > 0) m_shaderLayerDepth--;
-	if (m_scalePassActive && m_shaderLayerDepth == 0 && m_scaleFbo != 0) {
+void FsrScalerModule::reapplyScaledViewport() {
+	if (m_scalePassActive && m_scaleFbo != 0) {
 		glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
 		glViewport(0, 0, m_scaledW, m_scaledH);
 	}
 }
 
-bool FsrScalerModule::applyScaledViewportInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
-	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) return false;
-	auto const& vpRect = view->getViewPortRect();
-	const float px = x * view->getScaleX() + vpRect.origin.x;
-	const float py = y * view->getScaleY() + vpRect.origin.y;
-	const float pw = w * view->getScaleX();
-	const float ph = h * view->getScaleY();
+void FsrScalerModule::scaleCurrentViewport() {
+	if (!m_scalePassActive || m_scaleFbo == 0) return;
+	GLint curFbo = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFbo);
+	if (static_cast<GLuint>(curFbo) != m_scaleFbo) return;
 
-	GLint sx = static_cast<GLint>(std::lround((px - static_cast<float>(m_fullViewport[0])) * m_scaleRatioX));
-	GLint sy = static_cast<GLint>(std::lround((py - static_cast<float>(m_fullViewport[1])) * m_scaleRatioY));
-	GLsizei sw = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(pw * m_scaleRatioX)));
-	GLsizei sh = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(ph * m_scaleRatioY)));
+	GLint vp[4] = { 0, 0, 0, 0 };
+	glGetIntegerv(GL_VIEWPORT, vp);
+	GLint sx = static_cast<GLint>(std::lround(static_cast<float>(vp[0] - m_fullViewport[0]) * m_scaleRatioX));
+	GLint sy = static_cast<GLint>(std::lround(static_cast<float>(vp[1] - m_fullViewport[1]) * m_scaleRatioY));
+	GLsizei sw = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(static_cast<float>(vp[2]) * m_scaleRatioX)));
+	GLsizei sh = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(static_cast<float>(vp[3]) * m_scaleRatioY)));
 	glViewport(sx, sy, sw, sh);
-	return true;
 }
 
-bool FsrScalerModule::applyScaledScissorInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
-	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) return false;
-	auto const& vpRect = view->getViewPortRect();
-	const float px = x * view->getScaleX() + vpRect.origin.x;
-	const float py = y * view->getScaleY() + vpRect.origin.y;
-	const float pw = w * view->getScaleX();
-	const float ph = h * view->getScaleY();
+void FsrScalerModule::scaleCurrentScissor() {
+	if (!m_scalePassActive || m_scaleFbo == 0) return;
+	GLint curFbo = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFbo);
+	if (static_cast<GLuint>(curFbo) != m_scaleFbo) return;
 
-	GLint sx = static_cast<GLint>(std::lround((px - static_cast<float>(m_fullViewport[0])) * m_scaleRatioX));
-	GLint sy = static_cast<GLint>(std::lround((py - static_cast<float>(m_fullViewport[1])) * m_scaleRatioY));
-	GLsizei sw = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(pw * m_scaleRatioX)));
-	GLsizei sh = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(ph * m_scaleRatioY)));
+	GLint sc[4] = { 0, 0, 0, 0 };
+	glGetIntegerv(GL_SCISSOR_BOX, sc);
+	GLint sx = static_cast<GLint>(std::lround(static_cast<float>(sc[0] - m_fullViewport[0]) * m_scaleRatioX));
+	GLint sy = static_cast<GLint>(std::lround(static_cast<float>(sc[1] - m_fullViewport[1]) * m_scaleRatioY));
+	GLsizei sw = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(static_cast<float>(sc[2]) * m_scaleRatioX)));
+	GLsizei sh = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(static_cast<float>(sc[3]) * m_scaleRatioY)));
 	glScissor(sx, sy, sw, sh);
-	return true;
 }
 
 void FsrScalerModule::endScaledPassAndPostProcess() {
@@ -510,17 +495,17 @@ class $modify(CapybaraFsrEGLView, CCEGLView) {
 
 #ifdef GEODE_IS_WINDOWS
 	void setViewPortInPoints(float x, float y, float w, float h) {
-		if (capybara::FsrScalerModule::get().applyScaledViewportInPoints(this, x, y, w, h)) {
-			return;
-		}
 		CCEGLView::setViewPortInPoints(x, y, w, h);
+		if (capybara::FsrScalerModule::get().isScalePassActive()) {
+			capybara::FsrScalerModule::get().scaleCurrentViewport();
+		}
 	}
 
 	void setScissorInPoints(float x, float y, float w, float h) {
-		if (capybara::FsrScalerModule::get().applyScaledScissorInPoints(this, x, y, w, h)) {
-			return;
-		}
 		CCEGLView::setScissorInPoints(x, y, w, h);
+		if (capybara::FsrScalerModule::get().isScalePassActive()) {
+			capybara::FsrScalerModule::get().scaleCurrentScissor();
+		}
 	}
 #endif
 };
@@ -528,17 +513,17 @@ class $modify(CapybaraFsrEGLView, CCEGLView) {
 #ifdef GEODE_IS_ANDROID
 class $modify(CapybaraFsrEGLViewProtocol, CCEGLViewProtocol) {
 	void setViewPortInPoints(float x, float y, float w, float h) {
-		if (capybara::FsrScalerModule::get().applyScaledViewportInPoints(this, x, y, w, h)) {
-			return;
-		}
 		CCEGLViewProtocol::setViewPortInPoints(x, y, w, h);
+		if (capybara::FsrScalerModule::get().isScalePassActive()) {
+			capybara::FsrScalerModule::get().scaleCurrentViewport();
+		}
 	}
 
 	void setScissorInPoints(float x, float y, float w, float h) {
-		if (capybara::FsrScalerModule::get().applyScaledScissorInPoints(this, x, y, w, h)) {
-			return;
-		}
 		CCEGLViewProtocol::setScissorInPoints(x, y, w, h);
+		if (capybara::FsrScalerModule::get().isScalePassActive()) {
+			capybara::FsrScalerModule::get().scaleCurrentScissor();
+		}
 	}
 };
 #endif

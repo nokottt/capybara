@@ -19,10 +19,9 @@ public:
 
 	void ensureInitialized();
 	void beginScaledPass();
-	void beginShaderLayerPass() { m_shaderLayerDepth++; }
-	void endShaderLayerPass();
-	bool applyScaledViewportInPoints(cocos2d::CCEGLViewProtocol* view, float x, float y, float w, float h);
-	bool applyScaledScissorInPoints(cocos2d::CCEGLViewProtocol* view, float x, float y, float w, float h);
+	void reapplyScaledViewport();
+	void scaleCurrentViewport();
+	void scaleCurrentScissor();
 	void endScaledPassAndPostProcess();
 
 	void applyAnisotropy(GLuint textureId);
@@ -59,7 +58,6 @@ private:
 
 	bool m_scalePassActive = false;
 	bool m_postProcessedThisFrame = false;
-	int m_shaderLayerDepth = 0;
 	GLint m_prevFbo = 0;
 	GLint m_fullViewport[4] = { 0, 0, 0, 0 };
 	float m_scaleRatioX = 1.0f;
