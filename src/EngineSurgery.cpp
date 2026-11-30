@@ -1,10 +1,12 @@
 #include "EngineSurgery.hpp"
 #include "Config.hpp"
+#include "GLAccelerator.hpp"
 #include "Profiler.hpp"
 #include "WorkerPool.hpp"
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <vector>
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
@@ -20,6 +22,61 @@ using namespace geode::prelude;
 
 namespace capybara {
 
+namespace {
+// 100% bit-exact, thread-safe inline fast transform for simple non-rotated, non-skewed, visible leaf sprites!
+// Any sprite with rotation, skew, children, vertex-mod, RobTop 2.2 extra offsets, or hidden/waking state
+// falls back to vanilla CCSprite::updateTransform() on the main thread.
+inline bool tryFastLeafTransform(CCSprite* sp, ccV3F_C4B_T2F_Quad* atlasQuads, unsigned int atlasCap) {
+	if (sp->m_bHasChildren || sp->m_bUseVertexMod || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
+		return false;
+	}
+	if (!sp->m_bVisible || sp->m_bDontDraw || sp->m_bShouldBeHidden || sp->m_bIgnoreAnchorPointForPosition) {
+		return false;
+	}
+	if (sp->m_fRotationX != 0.0f || sp->m_fRotationY != 0.0f || sp->m_fSkewX != 0.0f || sp->m_fSkewY != 0.0f) {
+		return false;
+	}
+	if (sp->m_fTransformX != 0.0f || sp->m_fTransformY != 0.0f) {
+		return false;
+	}
+	const uint32_t idx = sp->m_uAtlasIndex;
+	if (!atlasQuads || idx >= atlasCap) {
+		return false;
+	}
+
+	const float sx = sp->m_fScaleX;
+	const float sy = sp->m_fScaleY;
+	const float tx = sp->m_obPosition.x - sp->m_obAnchorPointInPoints.x * sx;
+	const float ty = sp->m_obPosition.y - sp->m_obAnchorPointInPoints.y * sy;
+	const float x1 = tx + sp->m_obOffsetPosition.x * sx;
+	const float y1 = ty + sp->m_obOffsetPosition.y * sy;
+	const float x2 = x1 + sp->m_obRect.size.width * sx;
+	const float y2 = y1 + sp->m_obRect.size.height * sy;
+	const float z = sp->m_fVertexZ;
+
+	auto& q = sp->m_sQuad;
+	q.bl.vertices.x = x1; q.bl.vertices.y = y1; q.bl.vertices.z = z;
+	q.br.vertices.x = x2; q.br.vertices.y = y1; q.br.vertices.z = z;
+	q.tl.vertices.x = x1; q.tl.vertices.y = y2; q.tl.vertices.z = z;
+	q.tr.vertices.x = x2; q.tr.vertices.y = y2; q.tr.vertices.z = z;
+
+	// Sync affine cache identically to CCSprite::updateTransform()
+	sp->m_transformToBatch.a = sx;
+	sp->m_transformToBatch.b = 0.0f;
+	sp->m_transformToBatch.c = 0.0f;
+	sp->m_transformToBatch.d = sy;
+	sp->m_transformToBatch.tx = tx;
+	sp->m_transformToBatch.ty = ty;
+
+	atlasQuads[idx] = q;
+
+	sp->m_bDirty = false;
+	sp->m_bRecursiveDirty = false;
+	sp->m_bTransformDirty = false;
+	return true;
+}
+} // namespace
+
 EngineSurgery& EngineSurgery::get() {
 	static EngineSurgery instance;
 	return instance;
@@ -29,10 +86,11 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 	if (!Settings::useBatchFastDraw() || !batch) {
 		return false;
 	}
-	if (!batch->m_pobTextureAtlas || !batch->m_pShaderProgram || batch->m_bManualSortAllChildrenDirty) {
+	auto* atlas = batch->m_pobTextureAtlas;
+	if (!atlas || !batch->m_pShaderProgram || batch->m_bManualSortAllChildrenDirty) {
 		return false;
 	}
-	if (batch->m_pobTextureAtlas->getTotalQuads() == 0) {
+	if (atlas->getTotalQuads() == 0) {
 		return true;
 	}
 	// Never intercept CCLabelBMFont or small UI batches (< 64 children)
@@ -50,18 +108,33 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 
 	CCObject** arr = batch->m_pChildren->data->arr;
 	const unsigned int count = batch->m_pChildren->data->num;
-	uint32_t skipped = 0;
+	ccV3F_C4B_T2F_Quad* atlasQuads = atlas->m_pQuads;
+	const unsigned int atlasCap = atlas->m_uCapacity;
 
-	// For huge batches (>= 1024 sprites), scan dirty flags in parallel on CPU WorkerPool!
+	uint32_t skipped = 0;
+	uint32_t fastTransformed = 0;
+	uint32_t minDirtyIdx = std::numeric_limits<uint32_t>::max();
+	uint32_t maxDirtyIdx = 0;
+
+	// For huge batches (>= 1024 sprites), run parallel dirty-scan + parallel fast leaf transforms across CPU WorkerPool!
 	if (count >= 1024u && Settings::useCpuMultiThread()) {
 		static constexpr size_t kMaxBuckets = 8;
-		static std::array<std::vector<uint32_t>, kMaxBuckets> s_dirtyBuckets;
-		for (auto& b : s_dirtyBuckets) {
-			b.clear();
+		struct WorkerBucket {
+			std::vector<uint32_t> fallbackIndices;
+			uint32_t fastCount = 0;
+			uint32_t minIdx = std::numeric_limits<uint32_t>::max();
+			uint32_t maxIdx = 0;
+		};
+		static std::array<WorkerBucket, kMaxBuckets> s_buckets;
+		for (auto& b : s_buckets) {
+			b.fallbackIndices.clear();
+			b.fastCount = 0;
+			b.minIdx = std::numeric_limits<uint32_t>::max();
+			b.maxIdx = 0;
 		}
 
 		WorkerPool::get().parallelFor(count, 512u, [&](size_t begin, size_t end, uint32_t workerIdx) {
-			auto& bucket = s_dirtyBuckets[workerIdx < kMaxBuckets ? workerIdx : (kMaxBuckets - 1u)];
+			auto& bucket = s_buckets[workerIdx < kMaxBuckets ? workerIdx : (kMaxBuckets - 1u)];
 			for (size_t i = begin; i < end; ++i) {
 				if (i + 4u < end) {
 					CAPYBARA_PREFETCH(arr[i + 4u]);
@@ -72,20 +145,42 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 				}
 				if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren ||
 				    sp->m_bTransformDirty || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
-					bucket.push_back(static_cast<uint32_t>(i));
+					if (tryFastLeafTransform(sp, atlasQuads, atlasCap)) {
+						bucket.fastCount++;
+						const uint32_t aidx = sp->m_uAtlasIndex;
+						if (aidx < bucket.minIdx) bucket.minIdx = aidx;
+						if (aidx > bucket.maxIdx) bucket.maxIdx = aidx;
+					} else {
+						bucket.fallbackIndices.push_back(static_cast<uint32_t>(i));
+					}
 				}
 			}
 		});
 
-		uint32_t dirtyCount = 0;
-		for (auto const& bucket : s_dirtyBuckets) {
-			for (uint32_t idx : bucket) {
-				static_cast<CCSprite*>(arr[idx])->updateTransform();
+		uint32_t totalDirty = 0;
+		for (auto const& bucket : s_buckets) {
+			fastTransformed += bucket.fastCount;
+			totalDirty += bucket.fastCount;
+			if (bucket.minIdx < minDirtyIdx) minDirtyIdx = bucket.minIdx;
+			if (bucket.maxIdx > maxDirtyIdx) maxDirtyIdx = bucket.maxIdx;
+
+			for (uint32_t idx : bucket.fallbackIndices) {
+				auto* sp = static_cast<CCSprite*>(arr[idx]);
+				sp->updateTransform();
+				totalDirty++;
+				const uint32_t aidx = sp->m_uAtlasIndex;
+				if (aidx < atlasCap) {
+					if (aidx < minDirtyIdx) minDirtyIdx = aidx;
+					if (aidx > maxDirtyIdx) maxDirtyIdx = aidx;
+				}
 			}
-			dirtyCount += static_cast<uint32_t>(bucket.size());
 		}
-		if (count > dirtyCount) {
-			skipped = count - dirtyCount;
+
+		if (fastTransformed > 0) {
+			atlas->m_bDirty = true;
+		}
+		if (count > totalDirty) {
+			skipped = count - totalDirty;
 		}
 	} else {
 		for (unsigned int i = 0; i < count; ++i) {
@@ -98,19 +193,45 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 			}
 			if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren ||
 			    sp->m_bTransformDirty || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
-				sp->updateTransform();
+				if (tryFastLeafTransform(sp, atlasQuads, atlasCap)) {
+					fastTransformed++;
+					const uint32_t aidx = sp->m_uAtlasIndex;
+					if (aidx < minDirtyIdx) minDirtyIdx = aidx;
+					if (aidx > maxDirtyIdx) maxDirtyIdx = aidx;
+				} else {
+					sp->updateTransform();
+					const uint32_t aidx = sp->m_uAtlasIndex;
+					if (aidx < atlasCap) {
+						if (aidx < minDirtyIdx) minDirtyIdx = aidx;
+						if (aidx > maxDirtyIdx) maxDirtyIdx = aidx;
+					}
+				}
 			} else {
 				skipped++;
 			}
+		}
+		if (fastTransformed > 0) {
+			atlas->m_bDirty = true;
 		}
 	}
 
 	if (skipped > 0) {
 		Profiler::get().addSkippedVirt(skipped);
 	}
+	if (fastTransformed > 0) {
+		Profiler::get().addFastTransforms(fastTransformed);
+	}
+
+	// Pass exact modified quad index span to GLAccelerator for surgical Dirty-Range Upload!
+	if (minDirtyIdx <= maxDirtyIdx) {
+		GLAccelerator::get().setPendingDirtyRange(atlas, minDirtyIdx, maxDirtyIdx);
+	} else {
+		GLAccelerator::get().clearPendingDirtyRange();
+	}
 
 	ccGLBlendFunc(batch->m_blendFunc.src, batch->m_blendFunc.dst);
-	batch->m_pobTextureAtlas->drawQuads();
+	atlas->drawQuads();
+	GLAccelerator::get().clearPendingDirtyRange();
 	return true;
 }
 

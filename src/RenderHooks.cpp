@@ -7,14 +7,18 @@
 #include <Geode/modify/CCSpriteBatchNode.hpp>
 #include <Geode/modify/CCTextureAtlas.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/GameToolbox.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/OptionsLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/ShaderLayer.hpp>
 
+#include <algorithm>
+
 #include "Benchmark.hpp"
 #include "CapybaraPopup.hpp"
+#include "ColorCache.hpp"
 #include "Config.hpp"
 #include "EngineSurgery.hpp"
 #include "FramePacer.hpp"
@@ -33,7 +37,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.5.0 Hybrid Engine initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.6.0 Full-Throttle Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 // =====================================================================
@@ -146,7 +150,7 @@ class $modify(CapybaraDirector, CCDirector) {
 };
 
 // =====================================================================
-// 3. Manager-Level Cocos2d-x Surgery (Zero Per-Sprite TulipHook Overhead!)
+// 3. Manager-Level Cocos2d-x Surgery & GD 2.2 ShaderLayer Resolution Fix
 // =====================================================================
 class $modify(CapybaraNode, CCNode) {
 	void sortAllChildren() {
@@ -157,15 +161,67 @@ class $modify(CapybaraNode, CCNode) {
 	}
 };
 
+class $modify(CapybaraGameToolbox, GameToolbox) {
+	static ccColor3B transformColor(ccColor3B const& color, ccHSVValue hsv) {
+		ccColor3B cached;
+		if (ColorCache::get().tryLookup(color, hsv, cached)) {
+			return cached;
+		}
+		ccColor3B result = GameToolbox::transformColor(color, hsv);
+		ColorCache::get().store(color, hsv, result);
+		return result;
+	}
+};
+
 class $modify(CapybaraShaderLayer, ShaderLayer) {
+	struct Fields {
+		float appliedScale = 0.0f;
+	};
+
+	void setupShader(bool reset) {
+		m_fields->appliedScale = 0.0f;
+		const int scalePct = Settings::effectiveShaderResScale();
+		if (scalePct > 0) {
+			auto* director = CCDirector::sharedDirector();
+			auto* glView = director ? director->getOpenGLView() : nullptr;
+			if (director && glView) {
+				const float saved = director->m_fContentScaleFactor;
+				const float winH = director->getWinSize().height;
+				const float frameH = glView->getFrameSize().height;
+				if (winH > 1.0f && frameH > 1.0f) {
+					const float nativeScale = frameH / winH;
+					float targetScale = std::min(saved, nativeScale) * (static_cast<float>(scalePct) / 100.0f);
+					targetScale = std::clamp(targetScale, 1.0f, saved);
+					if (targetScale < saved - 0.05f) {
+						director->m_fContentScaleFactor = targetScale;
+						ShaderLayer::setupShader(reset);
+						director->m_fContentScaleFactor = saved;
+						m_fields->appliedScale = targetScale;
+						return;
+					}
+				}
+			}
+		}
+		ShaderLayer::setupShader(reset);
+	}
+
 	void visit() {
 		ScopedTimer t(&Profiler::addShaders);
+		const float applied = m_fields->appliedScale;
+		if (applied > 0.0f) {
+			auto* director = CCDirector::sharedDirector();
+			const float saved = director->m_fContentScaleFactor;
+			director->m_fContentScaleFactor = applied;
+			ShaderLayer::visit();
+			director->m_fContentScaleFactor = saved;
+			return;
+		}
 		ShaderLayer::visit();
 	}
 };
 
 // =====================================================================
-// 4. PlayLayer & GJBaseGameLayer Read-Only Profiler Instrumentation
+// 4. PlayLayer & GJBaseGameLayer Read-Only Profiler + Pipeline Warmup
 // =====================================================================
 class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	void update(float dt) {
@@ -197,6 +253,14 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 class $modify(CapybaraPlayLayer, PlayLayer) {
 	void setupHasCompleted() {
 		PlayLayer::setupHasCompleted();
+		// Pre-warm all GPU/CPU hybrid pipelines before frame 1 to prevent initial OBS stutters!
+		HardwareRouter::get().detectGL();
+		GLAccelerator::get().ensureInitialized();
+		GpuInstancer::get().ensureInitialized();
+		GraphicsPipeline::get().ensureInitialized();
+		if (Settings::useCpuMultiThread()) {
+			WorkerPool::get().ensureStarted();
+		}
 		Profiler::get().attachOverlay(this);
 	}
 
@@ -213,7 +277,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 };
 
 // =====================================================================
-// 5. Empty Batch Fast-Path + Multi-Threaded Fast Batch Dirty Scan
+// 5. Empty Batch Fast-Path + Multi-Threaded Fast Batch Transform & Scan
 // =====================================================================
 class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 	void draw() {
@@ -233,7 +297,7 @@ class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 };
 
 // =====================================================================
-// 6. TextureAtlas Dynamic GPU Ring Buffer, Buffer Orphaning & Anisotropy
+// 6. TextureAtlas Dirty-Range SubData, Dynamic GPU Ring & Anisotropy
 // =====================================================================
 class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 	void drawNumberOfQuads(unsigned int n, unsigned int start) {

@@ -23,7 +23,11 @@ public:
 	void beginFrame();
 	void endFrame();
 
-	// Streams actively changing atlases through Persistent Mapped VRAM Ring (leaves static atlases in native VBO!)
+	// Hints the exact dirty quad index range [minIdx..maxIdx] modified in this batch draw
+	void setPendingDirtyRange(cocos2d::CCTextureAtlas* atlas, uint32_t minIdx, uint32_t maxIdx);
+	void clearPendingDirtyRange();
+
+	// Streams actively changing atlases through Dirty-Range SubData or Persistent Mapped VRAM Ring
 	bool tryDrawAtlas(cocos2d::CCTextureAtlas* atlas, unsigned int n, unsigned int start);
 	void tryOrphanAtlas(cocos2d::CCTextureAtlas* atlas);
 
@@ -37,7 +41,8 @@ public:
 
 private:
 	GLAccelerator() = default;
-	bool isDynamicAtlas(cocos2d::CCTextureAtlas* atlas);
+	bool isDynamicAtlas(cocos2d::CCTextureAtlas* atlas, bool& outNativeVboReady);
+	bool tryDrawDirtyRangeNative(cocos2d::CCTextureAtlas* atlas, unsigned int n, unsigned int start, uint32_t minIdx, uint32_t maxIdx);
 
 	static constexpr size_t RING_FRAMES = 3;
 	static constexpr size_t SLOT_BYTES = 16u * 1024u * 1024u; // 16 MB per frame slot (48 MB total VRAM)
@@ -47,6 +52,8 @@ private:
 		uintptr_t ptr = 0;
 		uint64_t lastDirtyFrame = 0;
 		uint32_t streak = 0;
+		uint32_t lastCapacity = 0;
+		bool nativeVboReady = false;
 	};
 	static constexpr size_t TRACK_SLOTS = 256;
 
@@ -60,6 +67,11 @@ private:
 	size_t m_slotOffset = 0;
 	std::array<void*, RING_FRAMES> m_fences{};
 	std::array<AtlasTrackEntry, TRACK_SLOTS> m_atlasTrack{};
+
+	// Scoped dirty range hint from EngineSurgery::tryFastBatchDraw
+	cocos2d::CCTextureAtlas* m_pendingAtlas = nullptr;
+	uint32_t m_pendingMinIdx = 0;
+	uint32_t m_pendingMaxIdx = 0;
 
 	std::string m_gpuRenderer = "Detecting...";
 	std::string m_glVersion = "OpenGL";

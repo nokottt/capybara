@@ -115,33 +115,42 @@ void HardwareRouter::applyAutoTune() {
 
 	if (m_tier == HardwareTier::UltraHybrid) {
 		mod->setSettingValue<bool>("gpu-ring-buffer", true);
+		mod->setSettingValue<bool>("dirty-range-upload", true);
 		mod->setSettingValue<bool>("gpu-instancing", true);
 		mod->setSettingValue<bool>("cpu-multithread", true);
 		mod->setSettingValue<bool>("batch-fastdraw", true);
+		mod->setSettingValue<bool>("hsv-color-cache", true);
 		mod->setSettingValue<bool>("fast-z-sort", true);
 		mod->setSettingValue<bool>("particle-cull", true);
 		mod->setSettingValue<bool>("simd-particles", true);
 		mod->setSettingValue<bool>("bg-dynamic-fps", true);
+		mod->setSettingValue<int64_t>("shader-res-scale", 100);
 		mod->setSettingValue<int64_t>("anisotropy-level", 16);
 	} else if (m_tier == HardwareTier::Balanced) {
 		mod->setSettingValue<bool>("gpu-ring-buffer", m_hasGL44Persistent);
+		mod->setSettingValue<bool>("dirty-range-upload", true);
 		mod->setSettingValue<bool>("gpu-instancing", m_hasGL33Instancing);
 		mod->setSettingValue<bool>("cpu-multithread", m_cpuThreads >= 4u);
 		mod->setSettingValue<bool>("batch-fastdraw", true);
+		mod->setSettingValue<bool>("hsv-color-cache", true);
 		mod->setSettingValue<bool>("fast-z-sort", true);
 		mod->setSettingValue<bool>("particle-cull", true);
 		mod->setSettingValue<bool>("simd-particles", true);
 		mod->setSettingValue<bool>("bg-dynamic-fps", true);
+		mod->setSettingValue<int64_t>("shader-res-scale", 100);
 		mod->setSettingValue<int64_t>("anisotropy-level", 8);
 	} else {
 		mod->setSettingValue<bool>("gpu-ring-buffer", false);
+		mod->setSettingValue<bool>("dirty-range-upload", true);
 		mod->setSettingValue<bool>("gpu-instancing", false);
 		mod->setSettingValue<bool>("cpu-multithread", m_cpuThreads >= 4u);
 		mod->setSettingValue<bool>("batch-fastdraw", true);
+		mod->setSettingValue<bool>("hsv-color-cache", true);
 		mod->setSettingValue<bool>("fast-z-sort", true);
 		mod->setSettingValue<bool>("particle-cull", true);
 		mod->setSettingValue<bool>("simd-particles", true);
 		mod->setSettingValue<bool>("bg-dynamic-fps", true);
+		mod->setSettingValue<int64_t>("shader-res-scale", 75);
 		mod->setSettingValue<int64_t>("anisotropy-level", 4);
 	}
 

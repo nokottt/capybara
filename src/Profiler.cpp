@@ -53,8 +53,11 @@ void Profiler::beginFrame() {
 	m_smooth.culledParticles = m_cur.culledParticles;
 	m_smooth.gpuRingUploads = m_cur.gpuRingUploads;
 	m_smooth.gpuOrphanUploads = m_cur.gpuOrphanUploads;
+	m_smooth.dirtyRangeUploads = m_cur.dirtyRangeUploads;
 	m_smooth.gpuInstanced = m_cur.gpuInstanced;
 	m_smooth.skippedVirt = m_cur.skippedVirt;
+	m_smooth.fastTransforms = m_cur.fastTransforms;
+	m_smooth.hsvHits = m_cur.hsvHits;
 	m_smooth.mtJobs = m_cur.mtJobs;
 
 	if (m_cur.frameMs > 0.0 && m_cur.frameMs < 1000.0) {
@@ -209,7 +212,7 @@ void Profiler::updateOverlayText() {
 
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s [F10] | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
-		: fmt::format("Capybara v0.5 [F8/F9/F10] | {}", tier);
+		: fmt::format("Capybara v0.6 [F8/F9/F10] | {}", tier);
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 206.f, 38.f });
@@ -228,9 +231,9 @@ void Profiler::updateOverlayText() {
 		return;
 	}
 
-	m_overlayBg->setContentSize({ 228.f, 168.f });
-	m_overlayBg->setPosition({ 6.f, winSize.height - 174.f });
-	m_overlayLabel->setPosition({ 6.f, 164.f });
+	m_overlayBg->setContentSize({ 234.f, 178.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 184.f });
+	m_overlayLabel->setPosition({ 6.f, 174.f });
 	if (m_graphNode) {
 		m_graphNode->setVisible(true);
 		redrawFrametimeGraph();
@@ -244,7 +247,8 @@ void Profiler::updateOverlayText() {
 		"Area: {:.2f}ms | Vis: {:.2f}ms\n"
 		"Batch: {:.2f}ms | Shaders: {:.2f}ms\n"
 		"Part: {:.2f}/{:.2f}ms | GpuInst: {}\n"
-		"Ring: {} | SkipVirt: {} | MTJobs: {}",
+		"Ring/DR: {}/{} | FastX: {} | MT: {}\n"
+		"SkipVirt: {} | HSVHit: {}",
 		header,
 		fps, onePercentLow, avgMs,
 		m_smooth.drawCalls, m_smooth.quadsDrawn,
@@ -252,7 +256,8 @@ void Profiler::updateOverlayText() {
 		m_smooth.areaActionsMs, m_smooth.visibilityMs,
 		m_smooth.batchDrawMs, m_smooth.shadersMs,
 		m_smooth.particleUpdateMs, m_smooth.particleDrawMs, m_smooth.gpuInstanced,
-		m_smooth.gpuRingUploads, m_smooth.skippedVirt, m_smooth.mtJobs
+		m_smooth.gpuRingUploads, m_smooth.dirtyRangeUploads, m_smooth.fastTransforms, m_smooth.mtJobs,
+		m_smooth.skippedVirt, m_smooth.hsvHits
 	);
 
 	m_overlayLabel->setString(text.c_str());

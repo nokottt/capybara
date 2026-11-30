@@ -72,6 +72,18 @@ const char* GLAccelerator::backendName() const {
 	}
 }
 
+void GLAccelerator::setPendingDirtyRange(CCTextureAtlas* atlas, uint32_t minIdx, uint32_t maxIdx) {
+	m_pendingAtlas = atlas;
+	m_pendingMinIdx = minIdx;
+	m_pendingMaxIdx = maxIdx;
+}
+
+void GLAccelerator::clearPendingDirtyRange() {
+	m_pendingAtlas = nullptr;
+	m_pendingMinIdx = 0;
+	m_pendingMaxIdx = 0;
+}
+
 void GLAccelerator::ensureInitialized() {
 	if (m_mode != GLBackendMode::Uninitialized) {
 		return;
@@ -125,6 +137,7 @@ void GLAccelerator::ensureInitialized() {
 
 void GLAccelerator::beginFrame() {
 	m_frameCounter++;
+	clearPendingDirtyRange();
 	if (m_mode != GLBackendMode::PersistentRingGL44) {
 		return;
 	}
@@ -158,14 +171,23 @@ void GLAccelerator::endFrame() {
 #endif
 }
 
-bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas) {
-	// Static atlases (UI text, static layers) upload ONCE via stock VBO and stay clean (0 bytes/frame!).
-	// Dynamic atlases (dirty 2+ frames within 4 frames) stream through our zero-stall Persistent Ring!
+bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboReady) {
+	// Static atlases upload ONCE via stock VBO (setting nativeVboReady=true) and stay clean (0 bytes/frame!).
+	// Dynamic atlases (dirty 2+ frames within 4 frames) stream through Dirty-Range or Persistent Ring!
 	const uintptr_t key = reinterpret_cast<uintptr_t>(atlas);
 	const size_t hashIdx = ((key >> 4) ^ (key >> 12)) & (TRACK_SLOTS - 1u);
 	auto& entry = m_atlasTrack[hashIdx];
 
 	if (entry.ptr == key) {
+		if (entry.lastCapacity != atlas->m_uCapacity) {
+			entry.lastCapacity = atlas->m_uCapacity;
+			entry.streak = 1u;
+			entry.nativeVboReady = true;
+			entry.lastDirtyFrame = m_frameCounter;
+			outNativeVboReady = false;
+			return false;
+		}
+		outNativeVboReady = entry.nativeVboReady;
 		if (entry.lastDirtyFrame == m_frameCounter) {
 			return entry.streak >= 2u;
 		}
@@ -173,6 +195,7 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas) {
 			entry.streak = (entry.streak < 100u) ? (entry.streak + 1u) : 100u;
 		} else {
 			entry.streak = 1u;
+			entry.nativeVboReady = true;
 		}
 		entry.lastDirtyFrame = m_frameCounter;
 		return entry.streak >= 2u;
@@ -181,19 +204,71 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas) {
 	entry.ptr = key;
 	entry.lastDirtyFrame = m_frameCounter;
 	entry.streak = 1u;
+	entry.lastCapacity = atlas->m_uCapacity;
+	entry.nativeVboReady = true; // First frame falls through to stock drawNumberOfQuads, which fills native VBO!
+	outNativeVboReady = false;
 	return false;
 }
 
+bool GLAccelerator::tryDrawDirtyRangeNative(
+	CCTextureAtlas* atlas,
+	unsigned int n,
+	unsigned int start,
+	uint32_t minIdx,
+	uint32_t maxIdx
+) {
+	if (!Settings::useDirtyRangeUpload() || start != 0) {
+		return false;
+	}
+	if (atlas->m_pBuffersVBO[0] == 0 || atlas->m_pBuffersVBO[1] == 0) {
+		return false;
+	}
+	if (minIdx > maxIdx || maxIdx >= atlas->m_uCapacity || n > 16383u) {
+		return false;
+	}
+
+	const uint32_t span = (maxIdx - minIdx) + 1u;
+	// Only worth surgical sub-upload when < 35% of the batch changed (otherwise full ring stream wins!)
+	if (span * 3u >= n) {
+		return false;
+	}
+
+	constexpr size_t quadSize = sizeof(ccV3F_C4B_T2F_Quad);
+	const GLintptr byteOffset = static_cast<GLintptr>(minIdx) * static_cast<GLintptr>(quadSize);
+	const GLsizeiptr byteSize = static_cast<GLsizeiptr>(span) * static_cast<GLsizeiptr>(quadSize);
+
+	ccGLEnableVertexAttribs(kCCVertexAttribFlag_PosColorTex);
+	ccGLBindTexture2D(atlas->m_pTexture->getName());
+
+	glBindBuffer(GL_ARRAY_BUFFER, atlas->m_pBuffersVBO[0]);
+	glBufferSubData(GL_ARRAY_BUFFER, byteOffset, byteSize, atlas->m_pQuads + minIdx);
+	atlas->m_bDirty = false;
+
+	constexpr GLsizei stride = static_cast<GLsizei>(sizeof(ccV3F_C4B_T2F));
+	glVertexAttribPointer(
+		kCCVertexAttrib_Position, 3, GL_FLOAT, GL_FALSE, stride,
+		reinterpret_cast<const void*>(offsetof(ccV3F_C4B_T2F, vertices))
+	);
+	glVertexAttribPointer(
+		kCCVertexAttrib_Color, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+		reinterpret_cast<const void*>(offsetof(ccV3F_C4B_T2F, colors))
+	);
+	glVertexAttribPointer(
+		kCCVertexAttrib_TexCoords, 2, GL_FLOAT, GL_FALSE, stride,
+		reinterpret_cast<const void*>(offsetof(ccV3F_C4B_T2F, texCoords))
+	);
+
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, atlas->m_pBuffersVBO[1]);
+	glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(n * 6), GL_UNSIGNED_SHORT, nullptr);
+
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+	Profiler::get().incDirtyRangeUpload();
+	return true;
+}
+
 bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned int start) {
-	if (!Settings::useGpuRing()) {
-		return false;
-	}
-	ensureInitialized();
-
-	if (m_mode != GLBackendMode::PersistentRingGL44 || !m_mappedBase || m_ringVBO == 0) {
-		return false;
-	}
-
 	if (!atlas || !atlas->m_bDirty || n < 32 || n > 16383) {
 		return false;
 	}
@@ -204,11 +279,31 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 		return false;
 	}
 
-	// Let one-shot static atlases populate their native VBO once and clear m_bDirty
-	if (!isDynamicAtlas(atlas)) {
+	bool nativeVboReady = false;
+	const bool dynamic = isDynamicAtlas(atlas, nativeVboReady);
+
+	// Fast Path A: Surgical Dirty-Range Upload (uploads ONLY the tiny changed slice [minIdx..maxIdx]!)
+	if (nativeVboReady && m_pendingAtlas == atlas && m_pendingMinIdx <= m_pendingMaxIdx) {
+		if (tryDrawDirtyRangeNative(atlas, n, start, m_pendingMinIdx, m_pendingMaxIdx)) {
+			return true;
+		}
+	}
+
+	if (!Settings::useGpuRing()) {
+		return false;
+	}
+	ensureInitialized();
+
+	if (m_mode != GLBackendMode::PersistentRingGL44 || !m_mappedBase || m_ringVBO == 0) {
 		return false;
 	}
 
+	// Let one-shot static atlases populate their native VBO once and clear m_bDirty
+	if (!dynamic) {
+		return false;
+	}
+
+	// Fast Path B: Full Persistent Mapped VRAM Ring + Multi-Threaded AVX2 non-temporal streaming
 	constexpr size_t quadSize = sizeof(ccV3F_C4B_T2F_Quad);
 	const size_t bytesNeeded = static_cast<size_t>(n) * quadSize;
 
@@ -217,11 +312,14 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 		return false;
 	}
 
+	// Since we bypassed native VBO, mark nativeVboReady=false so we don't try partial sub-updates on stale VBO later
+	const uintptr_t key = reinterpret_cast<uintptr_t>(atlas);
+	m_atlasTrack[((key >> 4) ^ (key >> 12)) & (TRACK_SLOTS - 1u)].nativeVboReady = false;
+
 	const size_t globalByteOffset = m_frameIdx * SLOT_BYTES + alignedOffset;
 	uint8_t* dstBase = m_mappedBase + globalByteOffset;
 	auto const* srcBase = reinterpret_cast<uint8_t const*>(atlas->m_pQuads + start);
 
-	// Multi-threaded AVX2 non-temporal VRAM streaming for large dynamic batches (>= 1024 quads)
 	if (n >= 1024u && Settings::useCpuMultiThread()) {
 		WorkerPool::get().parallelFor(n, 512u, [&](size_t begin, size_t end, uint32_t) {
 			const size_t byteOff = begin * quadSize;

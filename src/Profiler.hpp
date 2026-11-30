@@ -25,8 +25,11 @@ struct FrameMetrics {
 	uint32_t culledParticles = 0;
 	uint32_t gpuRingUploads = 0;
 	uint32_t gpuOrphanUploads = 0;
+	uint32_t dirtyRangeUploads = 0;
 	uint32_t gpuInstanced = 0;
 	uint32_t skippedVirt = 0;
+	uint32_t fastTransforms = 0;
+	uint32_t hsvHits = 0;
 	uint32_t mtJobs = 0;
 };
 
@@ -56,12 +59,15 @@ public:
 	void incCulledParticle() { m_cur.culledParticles++; }
 	void incGpuRingUpload() { m_cur.gpuRingUploads++; }
 	void incGpuOrphanUpload() { m_cur.gpuOrphanUploads++; }
+	void incDirtyRangeUpload() { m_cur.dirtyRangeUploads++; }
 	void incGpuInstanced(uint32_t count) {
 		m_cur.drawCalls++;
 		m_cur.quadsDrawn += count;
 		m_cur.gpuInstanced += count;
 	}
 	void addSkippedVirt(uint32_t n) { m_cur.skippedVirt += n; }
+	void addFastTransforms(uint32_t n) { m_cur.fastTransforms += n; }
+	void incHsvHit() { m_cur.hsvHits++; }
 	void incMtJob() { m_cur.mtJobs++; }
 
 	void attachOverlay(cocos2d::CCNode* parent);

@@ -250,7 +250,7 @@ protected:
 		auto& gl = GLAccelerator::get();
 		auto& hw = HardwareRouter::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.5.0 Hybrid A/B Stress Benchmark ===\n"
+			"=== Capybara v0.6.0 Full-Throttle Hybrid A/B Stress Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
 			"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
 			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
@@ -453,11 +453,11 @@ void BenchmarkManager::finishLevelBenchmark() {
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v0.5.0 Hybrid Level Benchmark ===\n"
+		"=== Capybara v0.6.0 Full-Throttle Hybrid Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
 		"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
-		"Settings: Ring={}, GpuInst={}, MT={}, FastBatch={}, ZSort={}, PartCull={}, OBS={}fps, RCAS={}%, Aniso={}x\n"
+		"Settings: Ring={}, DirtyRange={}, GpuInst={}, MT={}, FastXform={}, HSV={}, ZSort={}, ShdRes={}%, OBS={}fps, RCAS={}%, Aniso={}x\n"
 		"Frames Captured: {} ({:.1f}s)\n"
 		"Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Avg Frame: {:.2f} ms\n"
 		"Avg Draw Calls: {:.0f} | Avg Quads/Frame: {:.0f}\n"
@@ -472,8 +472,9 @@ void BenchmarkManager::finishLevelBenchmark() {
 		m_levelName, m_levelId, m_levelObjects,
 		gl.gpuRenderer(), gl.glVersion(),
 		hw.tierName(), gl.backendName(), hw.recommendedWorkers(), SimdMath::simdName(),
-		Settings::gpuRingBuffer.load(), Settings::gpuInstancing.load(), Settings::cpuMultiThread.load(),
-		Settings::batchFastDraw.load(), Settings::fastZSort.load(), Settings::particleCull.load(),
+		Settings::gpuRingBuffer.load(), Settings::dirtyRangeUpload.load(), Settings::gpuInstancing.load(),
+		Settings::cpuMultiThread.load(), Settings::batchFastDraw.load(), Settings::hsvColorCache.load(),
+		Settings::fastZSort.load(), Settings::shaderResScale.load(),
 		Settings::obsFramePacerFps.load(), Settings::rcasSharpening.load(), Settings::anisotropyLevel.load(),
 		sum.frameCount, m_levelBenchElapsed,
 		sum.avgFps, sum.onePercentLow, sum.zeroPointOneLow, sum.avgFrameMs,

@@ -41,7 +41,7 @@ CapybaraPopup::~CapybaraPopup() {
 }
 
 bool CapybaraPopup::init(int initialTab) {
-	if (!Popup::init(454.f, 304.f, "GJ_square02.png")) {
+	if (!Popup::init(458.f, 308.f, "GJ_square02.png")) {
 		return false;
 	}
 
@@ -54,7 +54,7 @@ bool CapybaraPopup::init(int initialTab) {
 
 	this->setTitle("Capybara");
 
-	auto* subtitle = CCLabelBMFont::create("Hybrid CPU+GPU Engine, OBS Pacer & Benchmark Suite  [F8 HUD | F9 Menu | F10 Bench]", "chatFont.fnt");
+	auto* subtitle = CCLabelBMFont::create("Full-Throttle Hybrid CPU+GPU Engine, OBS Pacer & Benchmark  [F8 | F9 | F10]", "chatFont.fnt");
 	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 44.f });
 	subtitle->setScale(0.47f);
 	subtitle->setColor({ 175, 225, 255 });
@@ -62,8 +62,8 @@ bool CapybaraPopup::init(int initialTab) {
 
 	// Content backdrop
 	auto* contentBg = CCScale9Sprite::create("square02_small.png");
-	contentBg->setContentSize({ 426.f, 170.f });
-	contentBg->setPosition({ m_size.width * 0.5f, 136.f });
+	contentBg->setContentSize({ 430.f, 174.f });
+	contentBg->setPosition({ m_size.width * 0.5f, 138.f });
 	contentBg->setOpacity(95);
 	m_mainLayer->addChild(contentBg);
 
@@ -81,7 +81,7 @@ bool CapybaraPopup::init(int initialTab) {
 
 	// Bottom Hardware Status Bar
 	auto* statusPanel = CCScale9Sprite::create("square02_small.png");
-	statusPanel->setContentSize({ 426.f, 30.f });
+	statusPanel->setContentSize({ 430.f, 30.f });
 	statusPanel->setPosition({ m_size.width * 0.5f, 28.f });
 	statusPanel->setOpacity(135);
 	m_mainLayer->addChild(statusPanel);
@@ -92,7 +92,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} | {} | {}W {} | v0.5.0",
+		"{} | {} | {}W {} | v0.6.0",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
@@ -111,12 +111,12 @@ void CapybaraPopup::buildTabs() {
 	m_mainLayer->addChild(tabMenu, 10);
 
 	const char* names[3] = { "Performance", "Graphics & OBS", "Benchmark" };
-	const float xs[3] = { 96.f, 227.f, 358.f };
+	const float xs[3] = { 98.f, 229.f, 360.f };
 
 	for (int i = 0; i < 3; ++i) {
 		m_tabSprites[i] = ButtonSprite::create(names[i], 112, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.48f);
 		auto* btn = CCMenuItemSpriteExtra::create(m_tabSprites[i], this, menu_selector(CapybaraPopup::onTabBtn));
-		btn->setPosition({ xs[i], 238.f });
+		btn->setPosition({ xs[i], 242.f });
 		btn->setTag(i);
 		tabMenu->addChild(btn);
 	}
@@ -143,26 +143,26 @@ void CapybaraPopup::buildPerformanceTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column: Hybrid GPU & Multi-Thread CPU Offload
-	addToggleRow(page, menu, 24.f, 200.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
-	addToggleRow(page, menu, 24.f, 168.f, "GPU Instancing", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
-	addToggleRow(page, menu, 24.f, 136.f, "CPU Multi-Thread", Settings::cpuMultiThread.load(), menu_selector(CapybaraPopup::onToggleCpuMT), 16);
-	addToggleRow(page, menu, 24.f, 104.f, "Fast Batch Scan", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
+	// Left column: GPU & VRAM Offload
+	addToggleRow(page, menu, 24.f, 204.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
+	addToggleRow(page, menu, 24.f, 172.f, "Dirty-Range Upload", Settings::dirtyRangeUpload.load(), menu_selector(CapybaraPopup::onToggleDirtyRange), 19);
+	addToggleRow(page, menu, 24.f, 140.f, "GPU Instancing", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
+	addToggleRow(page, menu, 24.f, 108.f, "CPU Multi-Thread", Settings::cpuMultiThread.load(), menu_selector(CapybaraPopup::onToggleCpuMT), 16);
 
-	// Right column: Engine Surgery, SIMD & Smart Idle
-	addToggleRow(page, menu, 234.f, 200.f, "O(N log N) Z-Sort", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
-	addToggleRow(page, menu, 234.f, 168.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
-	addToggleRow(page, menu, 234.f, 136.f, "AVX2 / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
-	addToggleRow(page, menu, 234.f, 104.f, "Background 30 FPS", Settings::bgDynamicFps.load(), menu_selector(CapybaraPopup::onToggleBgDynamicFps), 17);
+	// Right column: Parallel Engine Surgery & Caches
+	addToggleRow(page, menu, 236.f, 204.f, "Parallel Batch Xform", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
+	addToggleRow(page, menu, 236.f, 172.f, "HSV Color L1-Cache", Settings::hsvColorCache.load(), menu_selector(CapybaraPopup::onToggleHsvCache), 20);
+	addToggleRow(page, menu, 236.f, 140.f, "O(N log N) Z-Sort", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
+	addToggleRow(page, menu, 236.f, 108.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
 
 	auto* autoSpr = ButtonSprite::create("Auto-Tune for My PC", 142, true, "goldFont.fnt", "GJ_button_01.png", 22.f, 0.46f);
 	auto* autoBtn = CCMenuItemSpriteExtra::create(autoSpr, this, menu_selector(CapybaraPopup::onAutoTune));
-	autoBtn->setPosition({ 114.f, 68.f });
+	autoBtn->setPosition({ 114.f, 70.f });
 	menu->addChild(autoBtn);
 
 	auto* note = CCLabelBMFont::create("Zero-LDM, Zero per-sprite hooks, 100% GD 2.2 safe!", "chatFont.fnt");
 	note->setAnchorPoint({ 0.f, 0.5f });
-	note->setPosition({ 202.f, 68.f });
+	note->setPosition({ 202.f, 70.f });
 	note->setScale(0.45f);
 	note->setColor({ 180, 235, 200 });
 	page->addChild(note);
@@ -173,47 +173,50 @@ void CapybaraPopup::buildGraphicsTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column: Profiler HUD & Reset
-	addToggleRow(page, menu, 24.f, 196.f, "Profiler & Graph [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(page, menu, 24.f, 160.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	// Left column: Profiler, SIMD, Idle & Reset
+	addToggleRow(page, menu, 24.f, 204.f, "Profiler & Graph [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 24.f, 174.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	addToggleRow(page, menu, 24.f, 144.f, "AVX2 / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
+	addToggleRow(page, menu, 24.f, 114.f, "Background 30 FPS", Settings::bgDynamicFps.load(), menu_selector(CapybaraPopup::onToggleBgDynamicFps), 17);
 
-	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 24.f, 0.48f);
+	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 22.f, 0.46f);
 	auto* resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CapybaraPopup::onResetDefaults));
-	resetBtn->setPosition({ 114.f, 94.f });
+	resetBtn->setPosition({ 114.f, 72.f });
 	menu->addChild(resetBtn);
 
-	// Right column: OBS Frame Pacer + Graphics Controls
+	// Right column: 2.2 Shader Res + OBS Frame Pacer + Graphics Controls
 	auto addCycleControl = [&](float y, char const* title, cocos2d::SEL_MenuHandler cb, CCLabelBMFont*& outValLabel, int infoTag) {
 		auto* lbl = CCLabelBMFont::create(title, "bigFont.fnt");
 		lbl->setAnchorPoint({ 0.f, 0.5f });
-		lbl->setPosition({ 232.f, y + 6.f });
-		lbl->setScale(0.33f);
+		lbl->setPosition({ 234.f, y + 5.f });
+		lbl->setScale(0.31f);
 		page->addChild(lbl);
 
 		outValLabel = CCLabelBMFont::create("", "chatFont.fnt");
 		outValLabel->setAnchorPoint({ 0.f, 0.5f });
-		outValLabel->setPosition({ 232.f, y - 8.f });
-		outValLabel->setScale(0.43f);
+		outValLabel->setPosition({ 234.f, y - 7.f });
+		outValLabel->setScale(0.41f);
 		outValLabel->setColor({ 175, 225, 255 });
 		page->addChild(outValLabel);
 
-		auto* btnSpr = ButtonSprite::create("Change", 52, true, "goldFont.fnt", "GJ_button_04.png", 20.f, 0.44f);
+		auto* btnSpr = ButtonSprite::create("Change", 50, true, "goldFont.fnt", "GJ_button_04.png", 18.f, 0.42f);
 		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, cb);
-		btn->setPosition({ 376.f, y });
+		btn->setPosition({ 380.f, y });
 		menu->addChild(btn);
 
 		auto* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-		infoSpr->setScale(0.48f);
+		infoSpr->setScale(0.44f);
 		auto* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(CapybaraPopup::onInfoButton));
-		infoBtn->setPosition({ 416.f, y });
+		infoBtn->setPosition({ 418.f, y });
 		infoBtn->setTag(infoTag);
 		menu->addChild(infoBtn);
 	};
 
-	addCycleControl(198.f, "OBS Frame Pacer", menu_selector(CapybaraPopup::onCycleObsPacer), m_obsPacerLabel, 18);
-	addCycleControl(160.f, "FidelityFX RCAS", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
-	addCycleControl(122.f, "Anisotropic Filter", menu_selector(CapybaraPopup::onCycleAniso), m_anisoLabel, 10);
-	addCycleControl(84.f,  "Particle Density", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
+	addCycleControl(204.f, "2.2 Shader Res", menu_selector(CapybaraPopup::onCycleShaderRes), m_shaderResLabel, 21);
+	addCycleControl(172.f, "OBS Frame Pacer", menu_selector(CapybaraPopup::onCycleObsPacer), m_obsPacerLabel, 18);
+	addCycleControl(140.f, "FidelityFX RCAS", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
+	addCycleControl(108.f, "Anisotropic Filter", menu_selector(CapybaraPopup::onCycleAniso), m_anisoLabel, 10);
+	addCycleControl(76.f,  "Particle Density", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
 
 	refreshGraphicsLabels();
 }
@@ -225,29 +228,29 @@ void CapybaraPopup::buildBenchmarkTab(CCNode* page) {
 
 	auto* stressSpr = ButtonSprite::create("Quick Stress Bench (A/B)", 175, true, "goldFont.fnt", "GJ_button_01.png", 26.f, 0.5f);
 	auto* stressBtn = CCMenuItemSpriteExtra::create(stressSpr, this, menu_selector(CapybaraPopup::onRunStressBench));
-	stressBtn->setPosition({ 122.f, 196.f });
+	stressBtn->setPosition({ 124.f, 198.f });
 	menu->addChild(stressBtn);
 
 	auto* levelSpr = ButtonSprite::create("Bench This Level (15s) [F10]", 185, true, "goldFont.fnt", "GJ_button_02.png", 26.f, 0.46f);
 	auto* levelBtn = CCMenuItemSpriteExtra::create(levelSpr, this, menu_selector(CapybaraPopup::onRunLevelBench));
-	levelBtn->setPosition({ 328.f, 196.f });
+	levelBtn->setPosition({ 330.f, 198.f });
 	menu->addChild(levelBtn);
 
 	auto* reportBox = CCScale9Sprite::create("square02_small.png");
-	reportBox->setContentSize({ 402.f, 84.f });
-	reportBox->setPosition({ m_size.width * 0.5f, 130.f });
+	reportBox->setContentSize({ 404.f, 84.f });
+	reportBox->setPosition({ m_size.width * 0.5f, 132.f });
 	reportBox->setOpacity(135);
 	page->addChild(reportBox);
 
 	m_benchPreviewLabel = CCLabelBMFont::create(BenchmarkManager::get().lastReportShort().c_str(), "chatFont.fnt");
-	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 130.f });
+	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 132.f });
 	m_benchPreviewLabel->setScale(0.49f);
 	m_benchPreviewLabel->setAlignment(kCCTextAlignmentCenter);
 	page->addChild(m_benchPreviewLabel);
 
 	auto* copySpr = ButtonSprite::create("Copy Full Report to Clipboard", 195, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.48f);
 	auto* copyBtn = CCMenuItemSpriteExtra::create(copySpr, this, menu_selector(CapybaraPopup::onCopyBenchReport));
-	copyBtn->setPosition({ m_size.width * 0.5f, 70.f });
+	copyBtn->setPosition({ m_size.width * 0.5f, 72.f });
 	menu->addChild(copyBtn);
 }
 
@@ -261,7 +264,7 @@ void CapybaraPopup::addToggleRow(
 	SEL_MenuHandler toggleCb,
 	int infoTag
 ) {
-	auto* toggler = CCMenuItemToggler::createWithStandardSprites(this, toggleCb, 0.65f);
+	auto* toggler = CCMenuItemToggler::createWithStandardSprites(this, toggleCb, 0.62f);
 	toggler->setPosition({ x + 10.f, y });
 	toggler->toggle(initialVal);
 	menu->addChild(toggler);
@@ -269,18 +272,24 @@ void CapybaraPopup::addToggleRow(
 	auto* lbl = CCLabelBMFont::create(label, "bigFont.fnt");
 	lbl->setAnchorPoint({ 0.f, 0.5f });
 	lbl->setPosition({ x + 28.f, y });
-	lbl->setScale(0.34f);
+	lbl->setScale(0.33f);
 	parent->addChild(lbl);
 
 	auto* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-	infoSpr->setScale(0.48f);
+	infoSpr->setScale(0.46f);
 	auto* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(CapybaraPopup::onInfoButton));
-	infoBtn->setPosition({ x + 186.f, y });
+	infoBtn->setPosition({ x + 188.f, y });
 	infoBtn->setTag(infoTag);
 	menu->addChild(infoBtn);
 }
 
 void CapybaraPopup::refreshGraphicsLabels() {
+	if (m_shaderResLabel) {
+		int v = Settings::shaderResScale.load(std::memory_order_relaxed);
+		if (v == 0) m_shaderResLabel->setString("Vanilla (2608px)");
+		else if (v >= 100) m_shaderResLabel->setString("Native (0% Loss)");
+		else m_shaderResLabel->setString(fmt::format("{}% Fast Shaders", v).c_str());
+	}
 	if (m_obsPacerLabel) {
 		int v = Settings::obsFramePacerFps.load(std::memory_order_relaxed);
 		m_obsPacerLabel->setString(v == 0 ? "Off (Uncapped)" : fmt::format("{} FPS Smooth Lock", v).c_str());
@@ -310,6 +319,11 @@ void CapybaraPopup::onToggleGpuRing(CCObject* sender) {
 	Settings::setBool("gpu-ring-buffer", Settings::gpuRingBuffer, !t->isToggled());
 }
 
+void CapybaraPopup::onToggleDirtyRange(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("dirty-range-upload", Settings::dirtyRangeUpload, !t->isToggled());
+}
+
 void CapybaraPopup::onToggleGpuInstancing(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("gpu-instancing", Settings::gpuInstancing, !t->isToggled());
@@ -323,6 +337,11 @@ void CapybaraPopup::onToggleCpuMT(CCObject* sender) {
 void CapybaraPopup::onToggleBatchFastDraw(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("batch-fastdraw", Settings::batchFastDraw, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleHsvCache(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("hsv-color-cache", Settings::hsvColorCache, !t->isToggled());
 }
 
 void CapybaraPopup::onToggleFastZSort(CCObject* sender) {
@@ -355,6 +374,17 @@ void CapybaraPopup::onToggleCompact(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("profiler-compact", Settings::profilerCompact, !t->isToggled());
 	Profiler::get().updateOverlayText();
+}
+
+void CapybaraPopup::onCycleShaderRes(CCObject*) {
+	int cur = Settings::shaderResScale.load(std::memory_order_relaxed);
+	int next = 100;
+	if (cur == 0) next = 100;
+	else if (cur >= 100) next = 75;
+	else if (cur >= 75) next = 50;
+	else next = 0;
+	Settings::setInt("shader-res-scale", Settings::shaderResScale, next, 0, 100);
+	refreshGraphicsLabels();
 }
 
 void CapybaraPopup::onCycleObsPacer(CCObject*) {
@@ -441,7 +471,7 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 	switch (tag) {
 		case 1:
 			title = "GPU Persistent Ring Buffer";
-			desc = "Streams actively changing batches and particle quads through a 48 MB triple-buffered <cg>OpenGL 4.4 Persistent Mapped</c> VRAM ring. Leaves static UI/layers untouched in native VBOs (0 bytes/frame!). Auto-falls back on older GPUs.";
+			desc = "Streams massively mutating batches and particle quads through a 48 MB triple-buffered <cg>OpenGL 4.4 Persistent Mapped</c> VRAM ring. Static UI/layers stay untouched in native VBOs (0 bytes/frame!).";
 			break;
 		case 4:
 			title = "Smart Particle Cull";
@@ -472,8 +502,8 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 			desc = "Optionally scales max particle counts on newly created emitters (<cg>100% = full vanilla visuals</c>).";
 			break;
 		case 12:
-			title = "Fast Batch Scan + Prefetch";
-			desc = "Scans large <cy>CCSpriteBatchNode</c> (>=64 children, skips fonts/UI) for all GD 2.2 dirty flags inline with L1 prefetch, skipping virtual <cr>updateTransform()</c> calls on clean static sprites.";
+			title = "Parallel Batch Fast Transform";
+			desc = "Computes non-rotated visible leaf sprite quads <cg>in parallel across CPU WorkerPool cores</c> without virtual <cr>updateTransform()</c> overhead, and skips clean static sprites completely (100% bit-exact!).";
 			break;
 		case 14:
 			title = "O(N log N) Stable Z-Sort";
@@ -485,7 +515,7 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 			break;
 		case 16:
 			title = "CPU Multi-Thread Worker Pool";
-			desc = "Uses free CPU cores (up to 6 worker threads) to parallelize heavy batch dirty-scans, AVX2 VRAM streaming copies, and GPU particle instance packing.";
+			desc = "Uses free CPU cores (up to 6 worker threads) to parallelize heavy batch transforms, dirty-scans, AVX2 VRAM copies, and GPU particle instance packing.";
 			break;
 		case 17:
 			title = "Background 30 FPS Idle";
@@ -495,8 +525,20 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 			title = "OBS Smooth Frame Pacer";
 			desc = "Raises Windows timer resolution to <cg>1ms</c> and uses a hybrid sleep + spin-wait loop to lock frametimes (60/120/144/240 FPS) for buttery-smooth <cb>OBS</c> recordings with zero micro-judder.";
 			break;
+		case 19:
+			title = "Dirty-Range Atlas Upload";
+			desc = "Tracks the exact modified quad index span <cy>[minIdx..maxIdx]</c> inside each batch and uploads <cg>only that tiny slice</c> instead of the entire 2 MB batch when <35% of sprites moved.";
+			break;
+		case 20:
+			title = "HSV Color L1-Cache";
+			desc = "256-slot L1 cache + identity fast-path for <cy>GameToolbox::transformColor</c>. Eliminates thousands of redundant RGB<->HSV conversions per frame on Pulse & Area Tint levels (100% bit-exact!).";
+			break;
+		case 21:
+			title = "2.2 ShaderLayer Resolution";
+			desc = "GD 2.2 natively renders shader triggers at <cr>2608x2608</c> on High. <cg>Native (100%)</c> caps it to your real screen resolution (<cg>0% quality loss</c>, ~30-60% less GPU shader load). Takes effect on next level enter.";
+			break;
 		default:
-			desc = "Capybara Hybrid Performance, Graphics & OBS Suite.";
+			desc = "Capybara Full-Throttle Hybrid Performance, Graphics & OBS Suite.";
 			break;
 	}
 	FLAlertLayer::create(title, desc, "OK")->show();

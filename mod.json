@@ -6,9 +6,9 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.5.0",
+	"version": "v0.6.0",
 	"developer": "nokottt",
-	"description": "Universal zero-LDM Hybrid CPU+GPU optimizer, OBS Frame Pacer, graphics & benchmark suite for Geometry Dash: multi-threaded batch scan, GL3.3+ GPU Instanced Particles, GL4.4 Persistent Mapped VRAM Ring + AVX2 streaming, O(N log N) Z-sort, FidelityFX RCAS, live frametime graph (F8), UI (F9), and A/B benchmark suite (F10).",
+	"description": "Universal zero-LDM Full-Throttle Hybrid CPU+GPU optimizer, OBS Frame Pacer, graphics & benchmark suite for Geometry Dash: 2.2 ShaderLayer Native Res Fix, Dirty-Range Atlas Upload, Parallel 6-Core Fast Transforms, HSV Color L1-Cache, GL3.3+ GPU Instanced Particles, GL4.4 Persistent Ring + AVX2, FidelityFX RCAS, frametime graph (F8), UI (F9), and benchmarks (F10).",
 	"links": {
 		"source": "https://github.com/nokottt/capybara"
 	},
@@ -37,6 +37,12 @@
 			"description": "Streams actively changing batches and particle quads through a 48 MB triple-buffered persistent mapped VRAM ring (leaves static UI/batches untouched in native VBOs; auto-fallback on older GPUs).",
 			"default": true
 		},
+		"dirty-range-upload": {
+			"type": "bool",
+			"name": "Dirty-Range Atlas Upload",
+			"description": "Uploads only the exact modified quad index span [minIdx..maxIdx] instead of re-uploading the entire batch buffer when <35% of sprites changed.",
+			"default": true
+		},
 		"gpu-instancing": {
 			"type": "bool",
 			"name": "GPU Instanced Particles (GL3.3+)",
@@ -46,13 +52,19 @@
 		"cpu-multithread": {
 			"type": "bool",
 			"name": "CPU Multi-Thread Worker Pool",
-			"description": "Distributes heavy batch dirty-scans, VRAM streaming copies, and particle instance packing across free CPU cores.",
+			"description": "Distributes heavy batch dirty-scans, parallel leaf sprite transforms, AVX2 VRAM copies, and particle instance packing across free CPU cores.",
 			"default": true
 		},
 		"batch-fastdraw": {
 			"type": "bool",
-			"name": "Fast Batch Scan + Prefetch",
-			"description": "Skips virtual CCSprite::updateTransform() calls on clean static sprites inside large CCSpriteBatchNodes (>=64 children, skips fonts/UI).",
+			"name": "Fast Batch Scan + Parallel Transform",
+			"description": "Computes simple leaf sprite transforms in parallel across CPU cores and skips virtual updateTransform() calls on clean static sprites inside large batches (>=64, skips fonts/UI).",
+			"default": true
+		},
+		"hsv-color-cache": {
+			"type": "bool",
+			"name": "HSV Color Transform L1-Cache",
+			"description": "Caches repeated GameToolbox::transformColor RGB<->HSV conversions (256-slot L1 cache + identity fast-path) for heavy pulse and Area Tint levels.",
 			"default": true
 		},
 		"fast-z-sort": {
@@ -84,6 +96,14 @@
 			"name": "Background Idle Throttle (30 FPS)",
 			"description": "Automatically lowers FPS to 30 while the Geometry Dash window is unfocused (disabled during benchmarks).",
 			"default": true
+		},
+		"shader-res-scale": {
+			"type": "int",
+			"name": "2.2 ShaderLayer Resolution (0=Vanilla 2608px, 100=Native, 75/50)",
+			"description": "Caps GD 2.2 ShaderLayer internal render texture to your native screen resolution (100% = zero quality loss, ~30-60% less GPU shader fillrate; 75/50 for extra speed).",
+			"default": 100,
+			"min": 0,
+			"max": 100
 		},
 		"obs-frame-pacer": {
 			"type": "int",

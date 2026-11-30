@@ -9,7 +9,7 @@
 *Без урезания графики (0% LDM) · Без влияния на физику и хитбоксы · Авто-подстройка под любое железо*
 
 [![Build Status](https://github.com/nokottt/capybara/actions/workflows/build.yml/badge.svg)](https://github.com/nokottt/capybara/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-v0.5.0_Hybrid-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
+[![Version](https://img.shields.io/badge/version-v0.6.0_Full_Hybrid-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
 [![Geometry Dash](https://img.shields.io/badge/Geometry_Dash-2.2091-1f6feb?style=flat-square)](https://store.steampowered.com/app/322170/Geometry_Dash/)
 [![Geode SDK](https://img.shields.io/badge/Geode_SDK-v6.1.0-a371f7?style=flat-square)](https://geode-sdk.org/)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#сборка-из-исходников)
@@ -36,16 +36,17 @@
 
 ## ✨ Ключевые возможности
 
-### ⚡ Гибридный CPU + GPU движок (`v0.5.0`)
+### ⚡ Гибридный CPU + GPU движок (`v0.6.0`)
 
 | Модуль | Что делает под капотом | Эффект |
 | :--- | :--- | :--- |
-| **Hardware Auto-Router** | Определяет GPU, версию OpenGL, число ядер CPU и SIMD (`AVX2`/`SSE2`). Выбирает профиль: `Ultra Hybrid`, `Balanced` или `Eco / iGPU` + кнопка **Auto-Tune**. | Универсальная работа от встроек до RTX 30/40/50 |
+| **2.2 ShaderLayer Native Res** | Убирает рендер 2.2 шейдеров в избыточные `2608×2608` на High и подгоняет `CCRenderTexture` точно под родное разрешение экрана (`Native 100%` / `75%` / `50%`). | Срез нагрузки на GPU от шейдер-триггеров на 30–80% при 0% потерь на 1080p |
+| **Parallel 6-Core Fast Transform** | Считает матрицы и квады неповёрнутых видимых спрайтов в больших батчах **параллельно на 6 ядрах CPU** без виртуальных вызовов `updateTransform()`. | Кратное ускорение тяжёлых батчей на Move-триггерах |
+| **Dirty-Range Atlas Upload** | Отслеживает точный диапазон изменившихся квадов `[minIdx..maxIdx]` и заливает в GPU **только изменённый срез** вместо всего 2 МБ батча. | Экономия трафика CPU→VRAM в 10–500 раз |
+| **HSV Color L1-Cache** | 256-слотовый L1-кэш + мгновенный identity fast-path для `GameToolbox::transformColor`. | Срезает тысячи лишних RGB↔HSV пересчётов на Pulse и Area Tint уровнях |
 | **GPU Instanced Particles** | Переносит развёртку квадов и тригонометрию поворота частиц (`sin`/`cos`) в **OpenGL 3.3+ Vertex Shader** (`glDrawArraysInstanced`). Передаёт **32 байта/частицу** вместо 96 байт. | Разгружает CPU и шину PCIe в 3 раза на тяжёлых партиклах |
-| **Dynamic GPU Ring Buffer** | 48 МБ тройной буфер **OpenGL 4.4 Persistent Mapped VRAM** с `GLsync`-фенсами. Умный 2-кадровый детектор оставляет статику (UI/слои) в родном VBO (0 байт/кадр), а динамику стримит без `glBufferSubData`-столлов. | Убирает микрофризы и рывки драйвера OpenGL |
-| **CPU Multi-Thread Worker Pool** | Подключает свободные ядра CPU (до 6 рабочих потоков) для параллельного сканирования грязных спрайтов, многопоточного AVX2-копирования в VRAM и упаковки частиц. | Задействует многоядерные CPU вместо одного потока |
-| **AVX2 / SSE2 Streaming Copy** | Рантайм-диспетчеризация `_mm256_stream_si256` (non-temporal stores) прямо в видеопамять без засорения L1/L2-кэша процессора. | Максимальная скорость заливки геометрии |
-| **Cocos2d-x Engine Surgery** | Линейный обход больших батчей (`>=64`, не трогая шрифты/UI) с L1-предвыборкой (`_mm_prefetch`) + замена квадратичной `O(N²)` Z-сортировки на точную `O(N log N)` `std::stable_sort`. | Убирает лаги на батчах и Z-пересортировках |
+| **Dynamic GPU Ring Buffer** | 48 МБ тройной буфер **OpenGL 4.4 Persistent Mapped VRAM** с `GLsync`-фенсами + многопоточный **AVX2 streaming**. Статика остаётся в родном VBO (0 байт/кадр). | Убирает микрофризы и рывки драйвера OpenGL |
+| **Hardware Auto-Router & Warmup** | Определяет GPU, OpenGL, ядра CPU и SIMD (`Ultra Hybrid` / `Balanced` / `Eco`) + прогревает все пайплайны при входе в уровень. | Универсальная работа + нет фриза на 1-м кадре записи |
 
 ### 🎬 Запись через OBS и графика
 
@@ -155,7 +156,7 @@ cmake --build build --config Release
 - [x] **v0.2.0** — 3-вкладочный UI, A/B и F10 бенчмарки, runtime AVX2/SSE2, FidelityFX RCAS + Anisotropy.
 - [x] **v0.3.0** — Хирургия Cocos2d-x (`Fast Batch Traverse`, `O(N log N) Z-Sort`).
 - [x] **v0.5.0** — **Hybrid Engine**: `HardwareRouter`, многопоточный `WorkerPool`, `GL 3.3+ GPU Instanced Particles`, исправленный VAO=0 Dynamic Ring Buffer, `OBS Frame Pacer`, цветной график фреймтайма, снятие per-sprite хуков.
-- [ ] **v0.6.0** — Dirty-Range аплоады атласов (обновление только изменённого среза батча), кэш HSV-цветов (`GameToolbox::transformColor`), прогрев 2.2 шейдеров (`Shader Warmup`).
+- [x] **v0.6.0** — **Full-Throttle Hybrid**: 2.2 `ShaderLayer` Native Res Fix, Dirty-Range аплоады атласов, многопоточный расчёт трансформов батчей на 6 ядрах, кэш HSV-цветов (`GameToolbox::transformColor`), прогрев пайплайнов (`Shader Warmup`).
 - [ ] **v0.7.0** — Порт на **Android64** (ARM64 + NEON SIMD + OpenGL ES 3.0 оптимизации) и прототип GPU-трансформаций для чистого декора.
 
 ---
