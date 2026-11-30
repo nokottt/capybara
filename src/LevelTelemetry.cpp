@@ -12,7 +12,6 @@
 #include <fmt/format.h>
 #include <fstream>
 #include <mutex>
-#include <numeric>
 #include <thread>
 
 using namespace geode::prelude;
@@ -28,7 +27,7 @@ struct AsyncWriteJob {
 	std::string dirStr;
 	std::string fileName;
 	std::string reportText;
-	std::string csvLine; // empty unless appendCsv
+	std::string csvLine;
 };
 
 class AsyncLogWriter {
@@ -45,7 +44,6 @@ public:
 				m_started = true;
 				std::thread([this]() { run(); }).detach();
 			}
-			// Drop stale checkpoints if disk is somehow backed up, never drop final CSV writes
 			if (m_queue.size() >= 8 && job.csvLine.empty()) {
 				return;
 			}
@@ -173,25 +171,17 @@ std::string LevelTelemetry::buildSettingsSummary() const {
 	bool stock = Settings::isStockBypass();
 	return fmt::format(
 		"Mode: {} | RenderScale: {}% | RCAS: {}% | Shaders2.2: {} | Particles: {}% | "
-		"SmartVis60: {} | ForceLDM: {} | DecoCull: {} | NoFade: {} | NoGlow: {} | NoAdd: {} | "
-		"Ring: {} | DirtyRange: {} | GpuInst: {} | BatchFast: {} | HSVCache: {} | CpuMT: {} | Pacer: {}fps",
+		"ForceLDM: {} | NoGlow: {} | BatchFast: {} | PartCull: {} | Ring: {} | Pacer: {}fps",
 		stock ? "STOCK_BYPASS" : "CAPYBARA_ON",
 		Settings::effectiveRenderScale(),
-		Settings::rcasSharpening.load(std::memory_order_relaxed),
+		Settings::effectiveRcasSharpening(),
 		Settings::effectiveShaderResScale(),
 		Settings::effectiveParticleScale(),
-		Settings::useSmartVis60Hz() ? "ON" : "OFF",
 		Settings::useTurboForceLdm() ? "ON" : "OFF",
-		Settings::effectiveDecoCullLevel(),
-		Settings::useTurboNoFade() ? "ON" : "OFF",
 		Settings::useTurboNoGlow() ? "ON" : "OFF",
-		Settings::useTurboNoAdditive() ? "ON" : "OFF",
+		Settings::useBatchFastPath() ? "ON" : "OFF",
+		Settings::useParticleCull() ? "ON" : "OFF",
 		Settings::useGpuRing() ? "ON" : "OFF",
-		Settings::useDirtyRangeUpload() ? "ON" : "OFF",
-		Settings::useGpuInstancing() ? "ON" : "OFF",
-		Settings::useBatchFastDraw() ? "ON" : "OFF",
-		Settings::useHsvCache() ? "ON" : "OFF",
-		Settings::useCpuMultiThread() ? "ON" : "OFF",
 		Settings::effectivePacerFps()
 	);
 }
@@ -204,7 +194,6 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 		return;
 	}
 
-	// Reset all accumulators
 	m_active = true;
 	m_completed = false;
 	m_startTime = Clock::now();
@@ -244,26 +233,23 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 	m_sumSwapMs = m_maxSwapMs = 0.0;
 	m_sumPacerMs = m_maxPacerMs = 0.0;
 	m_sumGameUpdateMs = m_maxGameUpdateMs = 0.0;
-	m_sumMoveMs = m_maxMoveMs = 0.0;
-	m_sumAreaMs = m_maxAreaMs = 0.0;
-	m_sumVisMs = m_maxVisMs = 0.0;
+	m_sumPhaseMs.fill(0.0);
+	m_maxPhaseMs.fill(0.0);
 	m_sumBatchMs = m_maxBatchMs = 0.0;
 	m_sumPartUpdMs = m_maxPartUpdMs = 0.0;
 	m_sumPartDrawMs = m_maxPartDrawMs = 0.0;
 	m_sumShadersMs = m_maxShadersMs = 0.0;
 
+	m_sumSubsteps = 0; m_maxSubsteps = 0;
 	m_sumDraws = 0; m_maxDraws = 0;
 	m_sumQuads = 0; m_maxQuads = 0;
 	m_sumCulledBatches = 0;
 	m_sumCulledParticles = 0;
-	m_sumFastTransforms = 0;
-	m_sumFallbackTransforms = 0;
-	m_sumSkippedVirt = 0;
-	m_sumDirtyRange = 0;
 	m_sumGpuRing = 0;
-	m_sumGpuInstanced = 0;
-	m_sumHsvHits = 0;
-	m_sumHsvMisses = 0;
+	m_sumMoved = 0; m_maxMoved = 0;
+	m_sumAreaMoved = 0; m_maxAreaMoved = 0;
+	m_sumActiveObjs = 0; m_maxActiveObjs = 0;
+	m_sumSpawns = 0; m_maxSpawns = 0;
 
 	m_buckets.clear();
 	m_worstSpikes.clear();
@@ -279,7 +265,7 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 	m_logPath = (dirPath / m_logFileName).string();
 
 	log::info(
-		"[Capybara] Auto-Telemetry started: '{}' (ID: {}, Objs: {}/{}, {}) -> {}",
+		"[Capybara] Telemetry started: '{}' (ID: {}, Objs: {}/{}, {}) -> {}",
 		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects,
 		Settings::isStockBypass() ? "STOCK" : "CAPYBARA",
 		m_logFileName
@@ -309,7 +295,7 @@ void LevelTelemetry::endLevel(char const* reason) {
 	writeReport(finalStatus, true);
 }
 
-void LevelTelemetry::recordFrame(TelemetryFrame const& f) {
+void LevelTelemetry::recordFrame(TelemetryFrame f) {
 	if (!m_active || f.frameMs <= 0.0 || f.frameMs >= 2000.0) {
 		return;
 	}
@@ -327,6 +313,13 @@ void LevelTelemetry::recordFrame(TelemetryFrame const& f) {
 		m_pausedFrames++;
 		return;
 	}
+
+	// Sample native GD workload counters (zero overhead: plain integer field reads)
+	f.gdMovedCount = pl->m_movedCount;
+	f.gdAreaMovedCount = pl->m_areaMovedCount + pl->m_areaScaledCount + pl->m_areaRotatedCount + pl->m_areaColorCount;
+	f.gdActiveObjects = pl->m_activeObjectsCount;
+	f.gdSpawnCount = pl->m_spawnCount;
+	f.gdParticleCount = pl->m_particleCount;
 
 	float pct = std::clamp(pl->getCurrentPercent(), 0.0f, 100.0f);
 	if (pct > m_maxPercent) {
@@ -357,37 +350,53 @@ void LevelTelemetry::recordFrame(TelemetryFrame const& f) {
 	acc(m_sumSwapMs, m_maxSwapMs, f.swapBuffersMs);
 	acc(m_sumPacerMs, m_maxPacerMs, f.pacerMs);
 	acc(m_sumGameUpdateMs, m_maxGameUpdateMs, f.gameUpdateMs);
-	acc(m_sumMoveMs, m_maxMoveMs, f.moveActionsMs);
-	acc(m_sumAreaMs, m_maxAreaMs, f.areaActionsMs);
-	acc(m_sumVisMs, m_maxVisMs, f.visibilityMs);
+	for (size_t i = 0; i < kUpdatePhaseCount; ++i) {
+		acc(m_sumPhaseMs[i], m_maxPhaseMs[i], f.phaseMs[i]);
+	}
 	acc(m_sumBatchMs, m_maxBatchMs, f.batchDrawMs);
 	acc(m_sumPartUpdMs, m_maxPartUpdMs, f.particleUpdateMs);
 	acc(m_sumPartDrawMs, m_maxPartDrawMs, f.particleDrawMs);
 	acc(m_sumShadersMs, m_maxShadersMs, f.shadersMs);
 
+	m_sumSubsteps += f.commandSubsteps;
+	if (f.commandSubsteps > m_maxSubsteps) m_maxSubsteps = f.commandSubsteps;
 	m_sumDraws += f.drawCalls;
 	if (f.drawCalls > m_maxDraws) m_maxDraws = f.drawCalls;
 	m_sumQuads += f.quadsDrawn;
 	if (f.quadsDrawn > m_maxQuads) m_maxQuads = f.quadsDrawn;
 	m_sumCulledBatches += f.culledBatches;
 	m_sumCulledParticles += f.culledParticles;
-	m_sumFastTransforms += f.fastTransforms;
-	m_sumFallbackTransforms += f.fallbackTransforms;
-	m_sumSkippedVirt += f.skippedVirt;
-	m_sumDirtyRange += f.dirtyRangeUploads;
 	m_sumGpuRing += f.gpuRingUploads;
-	m_sumGpuInstanced += f.gpuInstanced;
-	m_sumHsvHits += f.hsvHits;
-	m_sumHsvMisses += f.hsvMisses;
 
-	// 5-second timeline bucket
+	if (f.gdMovedCount > 0) {
+		m_sumMoved += static_cast<uint64_t>(f.gdMovedCount);
+		if (f.gdMovedCount > m_maxMoved) m_maxMoved = f.gdMovedCount;
+	}
+	if (f.gdAreaMovedCount > 0) {
+		m_sumAreaMoved += static_cast<uint64_t>(f.gdAreaMovedCount);
+		if (f.gdAreaMovedCount > m_maxAreaMoved) m_maxAreaMoved = f.gdAreaMovedCount;
+	}
+	if (f.gdActiveObjects > 0) {
+		m_sumActiveObjs += static_cast<uint64_t>(f.gdActiveObjects);
+		if (f.gdActiveObjects > m_maxActiveObjs) m_maxActiveObjs = f.gdActiveObjects;
+	}
+	if (f.gdSpawnCount > 0) {
+		m_sumSpawns += static_cast<uint64_t>(f.gdSpawnCount);
+		if (f.gdSpawnCount > m_maxSpawns) m_maxSpawns = f.gdSpawnCount;
+	}
+
+	// 5-second timeline bucket (samples CPU clock ONCE per 5s bucket!)
 	uint32_t bIdx = static_cast<uint32_t>(elapsedSec / 5.0);
 	if (bIdx < kMaxBuckets) {
 		if (m_buckets.size() <= bIdx) {
 			size_t oldSz = m_buckets.size();
 			m_buckets.resize(bIdx + 1);
+			auto cpu = HardwareRouter::get().sampleCpuClock();
 			for (size_t k = oldSz; k < m_buckets.size(); ++k) {
 				m_buckets[k].startSec = static_cast<uint32_t>(k * 5);
+				m_buckets[k].cpuCore = cpu.core;
+				m_buckets[k].cpuMhz = cpu.curMhz;
+				m_buckets[k].primeMhz = cpu.primeMhz;
 			}
 		}
 		auto& b = m_buckets[bIdx];
@@ -397,14 +406,12 @@ void LevelTelemetry::recordFrame(TelemetryFrame const& f) {
 		if (f.frameMs > b.maxFrameMs) b.maxFrameMs = f.frameMs;
 		b.sumDrawSceneMs += f.drawSceneMs;
 		b.sumGameUpdateMs += f.gameUpdateMs;
-		b.sumMoveMs += f.moveActionsMs;
-		b.sumAreaMs += f.areaActionsMs;
-		b.sumVisMs += f.visibilityMs;
+		b.sumMoveMs += f.totalMoveMs();
+		b.sumVisMs += f.phaseMs[static_cast<size_t>(UpdatePhase::Visibility)];
 		b.sumBatchMs += f.batchDrawMs;
 		b.sumShadersMs += f.shadersMs;
 		b.sumPartMs += (f.particleUpdateMs + f.particleDrawMs);
-		b.sumPostMs += f.postProcessMs;
-		b.sumSwapMs += f.swapBuffersMs;
+		b.sumSubsteps += f.commandSubsteps;
 		b.sumDraws += f.drawCalls;
 		b.sumQuads += f.quadsDrawn;
 		if (f.frameMs >= 17.2) b.hitch17++;
@@ -414,7 +421,7 @@ void LevelTelemetry::recordFrame(TelemetryFrame const& f) {
 		}
 	}
 
-	// Track top 12 worst spikes (ignore the very first 10 warm-up frames right after setup)
+	// Track top 12 worst spikes (ignore the first 10 warm-up frames)
 	if (m_frames > 10 && f.frameMs >= 16.0) {
 		if (m_worstSpikes.size() < MAX_SPIKES) {
 			m_worstSpikes.push_back(SpikeRecord{ elapsedSec, pct, f });
@@ -429,7 +436,6 @@ void LevelTelemetry::recordFrame(TelemetryFrame const& f) {
 		}
 	}
 
-	// Periodic safety checkpoint every 15 seconds so data survives app kill/crash!
 	if (elapsedSec >= m_nextCheckpointSec) {
 		m_nextCheckpointSec = elapsedSec + 15.0;
 		writeReport("in_progress", false);
@@ -455,23 +461,18 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	const double avgSwap = m_sumSwapMs / dFrames;
 	const double avgPacer = m_sumPacerMs / dFrames;
 	const double avgUpd = m_sumGameUpdateMs / dFrames;
-	const double avgMove = m_sumMoveMs / dFrames;
-	const double avgArea = m_sumAreaMs / dFrames;
-	const double avgVis = m_sumVisMs / dFrames;
 	const double avgBatch = m_sumBatchMs / dFrames;
 	const double avgPartUpd = m_sumPartUpdMs / dFrames;
 	const double avgPartDraw = m_sumPartDrawMs / dFrames;
 	const double avgShaders = m_sumShadersMs / dFrames;
 
-	const double avgOtherUpd = std::max(0.0, avgUpd - (avgMove + avgArea + avgVis));
+	auto avgP = [&](UpdatePhase p) { return m_sumPhaseMs[static_cast<size_t>(p)] / dFrames; };
+	auto maxP = [&](UpdatePhase p) { return m_maxPhaseMs[static_cast<size_t>(p)]; };
+
+	const double avgVis = avgP(UpdatePhase::Visibility);
 	const double avgOtherRender = std::max(0.0, avgDrawScene - (avgUpd + avgBatch + avgPartDraw + avgShaders));
 	const double avgWaitOs = std::max(0.0, avgMs - (avgDrawScene + avgPost + avgSwap + avgPacer));
-
 	auto pctOf = [&](uint64_t c) { return (100.0 * static_cast<double>(c)) / dFrames; };
-	const double hsvTotal = static_cast<double>(m_sumHsvHits + m_sumHsvMisses);
-	const double hsvHitRate = hsvTotal > 0.0 ? (100.0 * static_cast<double>(m_sumHsvHits) / hsvTotal) : 0.0;
-	const double xformTotal = static_cast<double>(m_sumFastTransforms + m_sumFallbackTransforms);
-	const double fastXRate = xformTotal > 0.0 ? (100.0 * static_cast<double>(m_sumFastTransforms) / xformTotal) : 0.0;
 
 	auto& hw = HardwareRouter::get();
 	int attemptsUsed = std::max(1, m_lastAttempts - m_startAttempts + 1);
@@ -483,25 +484,24 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	}
 
 	std::string out;
-	out.reserve(8192);
+	out.reserve(10240);
 
 	out += fmt::format(
-		"=== Capybara v0.9.5 Automatic Level Telemetry ===\n"
+		"=== Capybara v1.0.0 X-Ray Level Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
-		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported, {} skipped by LDM/DecoCull) | LDM: {}/{}\n"
+		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported) | LDM: {}/{}\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"
 		"Device: {} | {} | {} threads | SIMD: {} | Tier: {} | Backend: {}\n"
-		"CPU & Timing: {} | GD SmoothFix: {}/{} | AntiSlowMo: {}\n"
+		"CPU & Timing: {} | GD SmoothFix: {}/{}\n"
 		"Settings: {}\n\n",
 		m_startTimestampStr, status, durationSec,
-		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects, m_skippedLdmObjects,
+		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects,
 		m_levelHasLdm ? "avail" : "no", m_levelLdmEnabled ? "ON" : "OFF",
 		m_maxPercent, attemptsUsed, m_practiceMode ? "YES" : "NO", m_frames, m_pausedFrames,
 		hw.gpuRenderer(), hw.glVersion(), hw.cpuThreads(), SimdMath::simdName(), hw.tierName(),
 		GLAccelerator::get().backendName(),
 		hw.currentCpuStatus(),
 		gdSmoothFix ? "ON" : "OFF", gdForceSmoothFix ? "ForceON" : "ForceOFF",
-		Settings::useAntiSlowMo() ? "ON" : "OFF",
 		buildSettingsSummary()
 	);
 
@@ -525,30 +525,56 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	);
 
 	out += fmt::format(
-		"--- 2. FRAME TIME BUDGET BREAKDOWN (Avg / Peak ms) ---\n"
-		"  Total Frame-to-Frame : {:6.2f} ms / {:6.2f} ms\n"
-		"  DrawScene (CPU+GL)   : {:6.2f} ms / {:6.2f} ms\n"
-		"    |- GameUpdate      : {:6.2f} ms / {:6.2f} ms\n"
-		"    |   |- MoveActions : {:6.2f} ms / {:6.2f} ms\n"
-		"    |   |- AreaActions : {:6.2f} ms / {:6.2f} ms\n"
-		"    |   |- Visibility  : {:6.2f} ms / {:6.2f} ms\n"
-		"    |   |- OtherUpdate : {:6.2f} ms (collisions/triggers/physics/camera)\n"
-		"    |- BatchDraw       : {:6.2f} ms / {:6.2f} ms\n"
-		"    |- Shaders (2.2)   : {:6.2f} ms / {:6.2f} ms\n"
-		"    |- ParticleUpdate  : {:6.2f} ms / {:6.2f} ms\n"
-		"    |- ParticleDraw    : {:6.2f} ms / {:6.2f} ms\n"
-		"    |- OtherRender     : {:6.2f} ms (UI/CCDrawNode/clipping/glClear/visit)\n"
-		"  PostProcess (FSR/RCAS): {:5.2f} ms / {:6.2f} ms\n"
-		"  SwapBuffers (GL sync): {:6.2f} ms / {:6.2f} ms\n"
-		"  FramePacer Sleep     : {:6.2f} ms / {:6.2f} ms\n"
-		"  VSync / OS / GPU Wait: {:6.2f} ms\n\n",
+		"--- 2. EXACT EXCLUSIVE FRAME BUDGET (Avg / Peak ms, 0% double-count) ---\n"
+		"  Total Frame-to-Frame   : {:6.2f} ms / {:6.2f} ms\n"
+		"  DrawScene (CPU+GL)     : {:6.2f} ms / {:6.2f} ms\n"
+		"    |- GameUpdate (100%) : {:6.2f} ms / {:6.2f} ms  (Substeps avg {:.2f}, peak {})\n"
+		"    |   |- MoveActions   : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- RotateActions : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- TransformAct  : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- DynamicAct    : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- FollowAct     : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- MoveStepOther : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- AreaActions   : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- Effects (Mgr) : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- SpawnTriggers : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- Collisions    : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- Visibility    : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- PostUpdate    : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- Camera        : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- GameParticles : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- ShaderUpdate  : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- CommandsOther : {:6.2f} ms / {:6.2f} ms\n"
+		"    |   |- UpdateOther   : {:6.2f} ms / {:6.2f} ms\n"
+		"    |- BatchDraw         : {:6.2f} ms / {:6.2f} ms\n"
+		"    |- Shaders (2.2)     : {:6.2f} ms / {:6.2f} ms\n"
+		"    |- ParticleUpdate    : {:6.2f} ms / {:6.2f} ms\n"
+		"    |- ParticleDraw      : {:6.2f} ms / {:6.2f} ms\n"
+		"    |- OtherRender       : {:6.2f} ms (UI/CCDrawNode/clipping/glClear/visit)\n"
+		"  PostProcess (FSR/RCAS) : {:6.2f} ms / {:6.2f} ms\n"
+		"  SwapBuffers (GL sync)  : {:6.2f} ms / {:6.2f} ms\n"
+		"  FramePacer Sleep       : {:6.2f} ms / {:6.2f} ms\n"
+		"  VSync / OS / GPU Wait  : {:6.2f} ms\n\n",
 		avgMs, m_maxFrameMs,
 		avgDrawScene, m_maxDrawSceneMs,
-		avgUpd, m_maxGameUpdateMs,
-		avgMove, m_maxMoveMs,
-		avgArea, m_maxAreaMs,
-		avgVis, m_maxVisMs,
-		avgOtherUpd,
+		avgUpd, m_maxGameUpdateMs, static_cast<double>(m_sumSubsteps) / dFrames, m_maxSubsteps,
+		avgP(UpdatePhase::MoveActions), maxP(UpdatePhase::MoveActions),
+		avgP(UpdatePhase::RotateActions), maxP(UpdatePhase::RotateActions),
+		avgP(UpdatePhase::TransformActions), maxP(UpdatePhase::TransformActions),
+		avgP(UpdatePhase::DynamicActions), maxP(UpdatePhase::DynamicActions),
+		avgP(UpdatePhase::FollowActions), maxP(UpdatePhase::FollowActions),
+		avgP(UpdatePhase::MoveStepOther), maxP(UpdatePhase::MoveStepOther),
+		avgP(UpdatePhase::AreaActions), maxP(UpdatePhase::AreaActions),
+		avgP(UpdatePhase::Effects), maxP(UpdatePhase::Effects),
+		avgP(UpdatePhase::SpawnTriggers), maxP(UpdatePhase::SpawnTriggers),
+		avgP(UpdatePhase::Collisions), maxP(UpdatePhase::Collisions),
+		avgP(UpdatePhase::Visibility), maxP(UpdatePhase::Visibility),
+		avgP(UpdatePhase::PostUpdate), maxP(UpdatePhase::PostUpdate),
+		avgP(UpdatePhase::Camera), maxP(UpdatePhase::Camera),
+		avgP(UpdatePhase::GameParticles), maxP(UpdatePhase::GameParticles),
+		avgP(UpdatePhase::ShaderUpdate), maxP(UpdatePhase::ShaderUpdate),
+		avgP(UpdatePhase::CommandsOther), maxP(UpdatePhase::CommandsOther),
+		avgP(UpdatePhase::UpdateOther), maxP(UpdatePhase::UpdateOther),
 		avgBatch, m_maxBatchMs,
 		avgShaders, m_maxShadersMs,
 		avgPartUpd, m_maxPartUpdMs,
@@ -561,42 +587,41 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	);
 
 	out += fmt::format(
-		"--- 3. ENGINE & OPTIMIZER COUNTERS (Avg per frame) ---\n"
+		"--- 3. ENGINE WORKLOAD COUNTERS (Avg / Peak per frame) ---\n"
 		"  Draws: {:.1f} (peak {}) | Quads: {:.0f} (peak {})\n"
-		"  FastTransforms: {:.0f} ({:.1f}%) | FallbackUpdateTransform: {:.0f} | SkippedVirt: {:.0f}\n"
-		"  CulledBatches: {:.1f} | CulledParticles: {:.1f} | GpuInstancedPart: {:.0f}\n"
-		"  DirtyRangeUploads: {:.1f} | GpuRingUploads: {:.1f} | HSV Cache: {:.0f} hits / {:.0f} miss ({:.1f}%)\n\n",
+		"  GD MovedObjs: {:.0f} (peak {}) | AreaObjs: {:.0f} (peak {}) | ActiveObjs: {:.0f} (peak {}) | Spawns: {:.1f} (peak {})\n"
+		"  CulledBatches: {:.1f} | CulledParticles: {:.1f} | GpuRingUploads: {:.1f}\n\n",
 		static_cast<double>(m_sumDraws) / dFrames, m_maxDraws,
 		static_cast<double>(m_sumQuads) / dFrames, m_maxQuads,
-		static_cast<double>(m_sumFastTransforms) / dFrames, fastXRate,
-		static_cast<double>(m_sumFallbackTransforms) / dFrames,
-		static_cast<double>(m_sumSkippedVirt) / dFrames,
+		static_cast<double>(m_sumMoved) / dFrames, m_maxMoved,
+		static_cast<double>(m_sumAreaMoved) / dFrames, m_maxAreaMoved,
+		static_cast<double>(m_sumActiveObjs) / dFrames, m_maxActiveObjs,
+		static_cast<double>(m_sumSpawns) / dFrames, m_maxSpawns,
 		static_cast<double>(m_sumCulledBatches) / dFrames,
 		static_cast<double>(m_sumCulledParticles) / dFrames,
-		static_cast<double>(m_sumGpuInstanced) / dFrames,
-		static_cast<double>(m_sumDirtyRange) / dFrames,
-		static_cast<double>(m_sumGpuRing) / dFrames,
-		static_cast<double>(m_sumHsvHits) / dFrames,
-		static_cast<double>(m_sumHsvMisses) / dFrames,
-		hsvHitRate
+		static_cast<double>(m_sumGpuRing) / dFrames
 	);
 
-	out += "--- 4. 5-SECOND TIMELINE ---\n";
-	out += "Time    | Prog | AvgFPS | 1%Low | MaxMs | DrwSc | Upd  | Vis  | Batch | Shdr | Part | Post | Swap | Draws | Quads | >17/>33\n";
+	out += "--- 4. 5-SECOND TIMELINE (with CPU Clock) ---\n";
+	out += "Time    | Prog | AvgFPS | 1%Low | MaxMs | Upd  | Move | Vis  | Batch | Shdr | Part | Sub | Draws | Quads | CPU(cur/X4) | >17/>33\n";
 	for (auto const& b : m_buckets) {
 		if (b.frames == 0) continue;
 		double bf = static_cast<double>(b.frames);
 		double bAvgMs = b.sumFrameMs / bf;
 		double bAvgFps = bAvgMs > 0.001 ? (1000.0 / bAvgMs) : 0.0;
 		double bLow1 = computeLowPercentFps(b.frameSamples, 0.01);
+		std::string cpuStr = (b.cpuMhz > 0)
+			? fmt::format("{}/{}", b.cpuMhz, b.primeMhz > 0 ? b.primeMhz : b.cpuMhz)
+			: "n/a";
 		out += fmt::format(
-			"{:3}-{:3}s | {:3.0f}% | {:6.1f} | {:5.1f} | {:5.1f} | {:5.2f} | {:4.2f} | {:4.2f} | {:5.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:5.0f} | {:5.0f} | {}/{}\n",
+			"{:3}-{:3}s | {:3.0f}% | {:6.1f} | {:5.1f} | {:5.1f} | {:4.2f} | {:4.2f} | {:4.2f} | {:5.2f} | {:4.2f} | {:4.2f} | {:3.1f} | {:5.0f} | {:5.0f} | {:>11} | {}/{}\n",
 			b.startSec, b.startSec + 5, b.maxPercent,
 			bAvgFps, bLow1, b.maxFrameMs,
-			b.sumDrawSceneMs / bf, b.sumGameUpdateMs / bf, b.sumVisMs / bf,
+			b.sumGameUpdateMs / bf, b.sumMoveMs / bf, b.sumVisMs / bf,
 			b.sumBatchMs / bf, b.sumShadersMs / bf, b.sumPartMs / bf,
-			b.sumPostMs / bf, b.sumSwapMs / bf,
+			static_cast<double>(b.sumSubsteps) / bf,
 			static_cast<double>(b.sumDraws) / bf, static_cast<double>(b.sumQuads) / bf,
+			cpuStr,
 			b.hitch17, b.hitch33
 		);
 	}
@@ -606,23 +631,31 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		std::sort(sortedSpikes.begin(), sortedSpikes.end(), [](SpikeRecord const& a, SpikeRecord const& b) {
 			return a.frame.frameMs > b.frame.frameMs;
 		});
-		out += "\n--- 5. TOP WORST SPIKE / FREEZE FRAMES ---\n";
-		out += "  #  |   Time | Prog | TotalMs | DrwSc | Upd  | Move | Area | Vis  | Batch | Shdr | Part | Post | Swap | Draws | Quads | Fast/Fall\n";
+		out += "\n--- 5. TOP WORST SPIKE / FREEZE FRAMES (X-Ray Breakdown) ---\n";
+		out += "  #  |  Time | Prog | TotMs  | Upd   | Sub | Move  | RotXf | Area | Eff  | Spwn | Coll | Vis   | Post | CmdOt | UpdOt | Batch | Moved | ActObj\n";
 		for (size_t i = 0; i < sortedSpikes.size(); ++i) {
 			auto const& s = sortedSpikes[i];
 			auto const& fr = s.frame;
+			auto fp = [&](UpdatePhase p) { return fr.phaseMs[static_cast<size_t>(p)]; };
+			double rotXf = fp(UpdatePhase::RotateActions) + fp(UpdatePhase::TransformActions) +
+			               fp(UpdatePhase::DynamicActions) + fp(UpdatePhase::FollowActions) +
+			               fp(UpdatePhase::MoveStepOther);
+			double updOt = fp(UpdatePhase::UpdateOther) + fp(UpdatePhase::Camera) +
+			               fp(UpdatePhase::GameParticles) + fp(UpdatePhase::ShaderUpdate);
 			out += fmt::format(
-				" #{:2} | {:5.1f}s | {:3.0f}% | {:7.2f} | {:5.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:5.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:5} | {:5} | {}/{}\n",
+				" #{:2} | {:4.1f}s | {:3.0f}% | {:6.2f} | {:5.2f} | {:3} | {:5.2f} | {:5.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:4.2f} | {:5.2f} | {:4.2f} | {:5.2f} | {:5.2f} | {:5.2f} | {:5} | {:6}\n",
 				i + 1, s.elapsedSec, s.percent, fr.frameMs,
-				fr.drawSceneMs, fr.gameUpdateMs, fr.moveActionsMs, fr.areaActionsMs, fr.visibilityMs,
-				fr.batchDrawMs, fr.shadersMs, fr.particleUpdateMs + fr.particleDrawMs,
-				fr.postProcessMs, fr.swapBuffersMs, fr.drawCalls, fr.quadsDrawn,
-				fr.fastTransforms, fr.fallbackTransforms
+				fr.gameUpdateMs, fr.commandSubsteps,
+				fp(UpdatePhase::MoveActions), rotXf,
+				fp(UpdatePhase::AreaActions), fp(UpdatePhase::Effects),
+				fp(UpdatePhase::SpawnTriggers), fp(UpdatePhase::Collisions),
+				fp(UpdatePhase::Visibility), fp(UpdatePhase::PostUpdate),
+				fp(UpdatePhase::CommandsOther), updOt,
+				fr.batchDrawMs, fr.gdMovedCount, fr.gdActiveObjects
 			);
 		}
 	}
 
-	// Enqueue asynchronous background write (ZERO /sdcard/ FUSE stall on main render thread!)
 	m_lastLogPath = m_logPath;
 	std::string csvLine;
 	if (appendCsv) {
@@ -632,7 +665,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 			Settings::isStockBypass() ? "STOCK" : "CAPYBARA",
 			Settings::effectiveRenderScale(),
 			Settings::useTurboNoGlow() ? 1 : 0,
-			Settings::useTurboNoAdditive() ? 1 : 0,
+			0,
 			Settings::effectiveShaderResScale(),
 			Settings::effectiveParticleScale(),
 			durationSec, m_maxPercent, m_frames,
@@ -644,10 +677,9 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		);
 
 		log::info(
-			"[Capybara] Level Log SAVED ({}): '{}' {:.1f}s | Avg {:.1f} FPS | 1%Low {:.1f} | Max {:.1f}ms | Upd {:.2f} Vis {:.2f} Batch {:.2f} FastX {:.0f}% | -> {}",
+			"[Capybara] Level Log SAVED ({}): '{}' {:.1f}s | Avg {:.1f} FPS | 1%Low {:.1f} | Max {:.1f}ms | Upd {:.2f} Vis {:.2f} Batch {:.2f} | -> {}",
 			status, m_levelName, durationSec, avgFps, low1Fps, m_maxFrameMs,
-			avgUpd, avgVis, avgBatch, fastXRate,
-			m_logFileName
+			avgUpd, avgVis, avgBatch, m_logFileName
 		);
 	}
 

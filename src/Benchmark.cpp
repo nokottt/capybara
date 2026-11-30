@@ -4,7 +4,6 @@
 #include "GLAccelerator.hpp"
 #include "HardwareRouter.hpp"
 #include "SimdMath.hpp"
-#include "WorkerPool.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -251,9 +250,9 @@ protected:
 		auto& gl = GLAccelerator::get();
 		auto& hw = HardwareRouter::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.9.5 Universal ADPF + SmartVis A/B Benchmark ===\n"
+			"=== Capybara v1.0.0 A/B Stress Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
-			"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
+			"Tier: {} | Backend: {} | Threads: {} | SIMD: {}\n"
 			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
 			"[STOCK GD (OFF)] Frames: {}\n"
 			"  Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Frame: {:.2f} ms\n"
@@ -263,7 +262,7 @@ protected:
 			"  BatchDraw: {:.2f} ms | Particles: {:.2f} ms | Draws: {:.0f} | Quads: {:.0f}\n\n"
 			"DELTA: {:+.1f}% Avg FPS | {:+.1f}% 1% Low FPS\n",
 			gl.gpuRenderer(), gl.glVersion(),
-			hw.tierName(), gl.backendName(), hw.recommendedWorkers(), SimdMath::simdName(),
+			hw.tierName(), gl.backendName(), hw.cpuThreads(), SimdMath::simdName(),
 			stock.frameCount, stock.avgFps, stock.onePercentLow, stock.zeroPointOneLow, stock.avgFrameMs,
 			stock.avgBatchMs, stock.avgParticleMs, stock.avgDrawCalls, stock.avgQuads,
 			capy.frameCount, capy.avgFps, capy.onePercentLow, capy.zeroPointOneLow, capy.avgFrameMs,
@@ -453,11 +452,11 @@ void BenchmarkManager::finishLevelBenchmark() {
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v0.9.5 Universal ADPF + SmartVis Level Benchmark ===\n"
+		"=== Capybara v1.0.0 Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
-		"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
-		"Settings: RenderScale={}%, NoGlow={}, NoAdd={}, Ring={}, DR={}, GpuInst={}, MT={}, ShdRes={}%, Pacer={}fps, Part={}%\n"
+		"Tier: {} | Backend: {} | Threads: {} | SIMD: {}\n"
+		"Settings: RenderScale={}%, NoGlow={}, ForceLDM={}, Ring={}, ShdRes={}%, Pacer={}fps, Part={}%\n"
 		"Frames Captured: {} ({:.1f}s)\n"
 		"Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Avg Frame: {:.2f} ms\n"
 		"Avg Draw Calls: {:.0f} | Avg Quads/Frame: {:.0f}\n"
@@ -471,10 +470,9 @@ void BenchmarkManager::finishLevelBenchmark() {
 		"  Particles:   {:.2f} ms\n",
 		m_levelName, m_levelId, m_levelObjects,
 		gl.gpuRenderer(), gl.glVersion(),
-		hw.tierName(), gl.backendName(), hw.recommendedWorkers(), SimdMath::simdName(),
-		Settings::renderScale.load(), Settings::turboNoGlow.load(), Settings::turboNoAdditive.load(),
-		Settings::gpuRingBuffer.load(), Settings::dirtyRangeUpload.load(), Settings::gpuInstancing.load(),
-		Settings::cpuMultiThread.load(), Settings::shaderResScale.load(),
+		hw.tierName(), gl.backendName(), hw.cpuThreads(), SimdMath::simdName(),
+		Settings::renderScale.load(), Settings::turboNoGlow.load(), Settings::turboForceLdm.load(),
+		Settings::useGpuRing(), Settings::shaderResScale.load(),
 		Settings::obsFramePacerFps.load(), Settings::particleScale.load(),
 		sum.frameCount, m_levelBenchElapsed,
 		sum.avgFps, sum.onePercentLow, sum.zeroPointOneLow, sum.avgFrameMs,

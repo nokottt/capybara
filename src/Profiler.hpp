@@ -8,6 +8,30 @@
 
 namespace capybara {
 
+// Exclusive hierarchical breakdown of GJBaseGameLayer::update() — guaranteed 0% double-counting!
+enum class UpdatePhase : uint8_t {
+	UpdateOther = 0,     // GJBaseGameLayer::update outside timed sub-hooks
+	CommandsOther,       // processCommands loop/physics/input outside sub-hooks
+	MoveStepOther,       // processMoveActionsStep overhead outside move/rot/xform/dyn/follow
+	MoveActions,         // processMoveActions
+	RotateActions,       // processRotationActions
+	TransformActions,    // processTransformActions
+	DynamicActions,      // processDynamicObjectActions
+	FollowActions,       // processFollowActions / PlayerFollow / AdvancedFollow
+	AreaActions,         // processAreaActions
+	Effects,             // GJEffectManager::updateEffects (color/pulse/opacity/spawn/timers)
+	SpawnTriggers,       // checkSpawnObjects
+	Collisions,          // checkCollisions
+	Visibility,          // PlayLayer::updateVisibility
+	PostUpdate,          // PlayLayer::postUpdate
+	Camera,              // updateCamera
+	GameParticles,       // GJBaseGameLayer::updateParticles
+	ShaderUpdate,        // updateShaderLayer
+	Count
+};
+
+constexpr size_t kUpdatePhaseCount = static_cast<size_t>(UpdatePhase::Count);
+
 struct FrameMetrics {
 	double frameMs = 0.0;
 	double drawSceneMs = 0.0;
@@ -15,28 +39,30 @@ struct FrameMetrics {
 	double swapBuffersMs = 0.0;
 	double pacerMs = 0.0;
 	double gameUpdateMs = 0.0;
-	double moveActionsMs = 0.0;
-	double areaActionsMs = 0.0;
-	double visibilityMs = 0.0;
 	double batchDrawMs = 0.0;
 	double particleUpdateMs = 0.0;
 	double particleDrawMs = 0.0;
 	double shadersMs = 0.0;
+
+	std::array<double, kUpdatePhaseCount> phaseMs{};
+	uint32_t commandSubsteps = 0;
 
 	uint32_t drawCalls = 0;
 	uint32_t quadsDrawn = 0;
 	uint32_t culledBatches = 0;
 	uint32_t culledParticles = 0;
 	uint32_t gpuRingUploads = 0;
-	uint32_t gpuOrphanUploads = 0;
-	uint32_t dirtyRangeUploads = 0;
-	uint32_t gpuInstanced = 0;
-	uint32_t skippedVirt = 0;
-	uint32_t fastTransforms = 0;
-	uint32_t fallbackTransforms = 0;
-	uint32_t hsvHits = 0;
-	uint32_t hsvMisses = 0;
-	uint32_t mtJobs = 0;
+
+	double totalMoveMs() const {
+		return phaseMs[static_cast<size_t>(UpdatePhase::MoveStepOther)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::MoveActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::RotateActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::TransformActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::DynamicActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::FollowActions)];
+	}
+	double areaMs() const { return phaseMs[static_cast<size_t>(UpdatePhase::AreaActions)]; }
+	double visibilityMs() const { return phaseMs[static_cast<size_t>(UpdatePhase::Visibility)]; }
 };
 
 class Profiler {
@@ -48,14 +74,17 @@ public:
 	void beginFrame();
 	void endFrame();
 
+	// Exclusive hierarchical GameUpdate X-Ray stack
+	bool beginGameUpdateRoot(Clock::time_point& outRootStart);
+	void endGameUpdateRoot(Clock::time_point rootStart);
+	bool pushUpdatePhase(UpdatePhase phase);
+	void popUpdatePhase();
+	void incCommandSubstep() { m_cur.commandSubsteps++; }
+
 	void addDrawScene(double ms) { m_cur.drawSceneMs += ms; }
 	void addPostProcess(double ms) { m_cur.postProcessMs += ms; }
 	void addSwapBuffers(double ms) { m_cur.swapBuffersMs += ms; }
 	void addPacer(double ms) { m_cur.pacerMs += ms; }
-	void addGameUpdate(double ms) { m_cur.gameUpdateMs += ms; }
-	void addMoveActions(double ms) { m_cur.moveActionsMs += ms; }
-	void addAreaActions(double ms) { m_cur.areaActionsMs += ms; }
-	void addVisibility(double ms) { m_cur.visibilityMs += ms; }
 	void addBatchDraw(double ms) { m_cur.batchDrawMs += ms; }
 	void addParticleUpdate(double ms) { m_cur.particleUpdateMs += ms; }
 	void addParticleDraw(double ms) { m_cur.particleDrawMs += ms; }
@@ -68,19 +97,6 @@ public:
 	void incCulledBatch() { m_cur.culledBatches++; }
 	void incCulledParticle() { m_cur.culledParticles++; }
 	void incGpuRingUpload() { m_cur.gpuRingUploads++; }
-	void incGpuOrphanUpload() { m_cur.gpuOrphanUploads++; }
-	void incDirtyRangeUpload() { m_cur.dirtyRangeUploads++; }
-	void incGpuInstanced(uint32_t count) {
-		m_cur.drawCalls++;
-		m_cur.quadsDrawn += count;
-		m_cur.gpuInstanced += count;
-	}
-	void addSkippedVirt(uint32_t n) { m_cur.skippedVirt += n; }
-	void addFastTransforms(uint32_t n) { m_cur.fastTransforms += n; }
-	void addFallbackTransforms(uint32_t n) { m_cur.fallbackTransforms += n; }
-	void incHsvHit() { m_cur.hsvHits++; }
-	void incHsvMiss() { m_cur.hsvMisses++; }
-	void incMtJob() { m_cur.mtJobs++; }
 
 	void attachOverlay(cocos2d::CCNode* parent);
 	void detachOverlay();
@@ -90,6 +106,14 @@ public:
 private:
 	Profiler() = default;
 	void redrawFrametimeGraph();
+
+	struct PhaseStackEntry {
+		UpdatePhase phase = UpdatePhase::UpdateOther;
+		Clock::time_point resumeTime{};
+	};
+	static constexpr size_t MAX_PHASE_DEPTH = 16;
+	std::array<PhaseStackEntry, MAX_PHASE_DEPTH> m_phaseStack{};
+	size_t m_phaseDepth = 0;
 
 	Clock::time_point m_frameStart{};
 	Clock::time_point m_lastHudUpdate{};
@@ -119,6 +143,33 @@ struct ScopedTimer {
 		auto end = Profiler::Clock::now();
 		double ms = std::chrono::duration<double, std::milli>(end - start).count();
 		(Profiler::get().*setter)(ms);
+	}
+};
+
+struct ScopedGameUpdateRoot {
+	Profiler::Clock::time_point rootStart{};
+	bool active = false;
+
+	ScopedGameUpdateRoot() {
+		active = Profiler::get().beginGameUpdateRoot(rootStart);
+	}
+	~ScopedGameUpdateRoot() {
+		if (active) {
+			Profiler::get().endGameUpdateRoot(rootStart);
+		}
+	}
+};
+
+struct ScopedUpdatePhase {
+	bool active = false;
+
+	explicit ScopedUpdatePhase(UpdatePhase phase) {
+		active = Profiler::get().pushUpdatePhase(phase);
+	}
+	~ScopedUpdatePhase() {
+		if (active) {
+			Profiler::get().popUpdatePhase();
+		}
 	}
 };
 

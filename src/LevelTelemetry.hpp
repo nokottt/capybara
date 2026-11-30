@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Profiler.hpp"
+
 #include <Geode/Geode.hpp>
 #include <array>
 #include <chrono>
@@ -17,9 +19,9 @@ struct TelemetryFrame {
 	double pacerMs = 0.0;
 
 	double gameUpdateMs = 0.0;
-	double moveActionsMs = 0.0;
-	double areaActionsMs = 0.0;
-	double visibilityMs = 0.0;
+	std::array<double, kUpdatePhaseCount> phaseMs{};
+	uint32_t commandSubsteps = 0;
+
 	double batchDrawMs = 0.0;
 	double particleUpdateMs = 0.0;
 	double particleDrawMs = 0.0;
@@ -29,29 +31,34 @@ struct TelemetryFrame {
 	uint32_t quadsDrawn = 0;
 	uint32_t culledBatches = 0;
 	uint32_t culledParticles = 0;
-	uint32_t fastTransforms = 0;
-	uint32_t fallbackTransforms = 0;
-	uint32_t skippedVirt = 0;
-	uint32_t dirtyRangeUploads = 0;
 	uint32_t gpuRingUploads = 0;
-	uint32_t gpuInstanced = 0;
-	uint32_t hsvHits = 0;
-	uint32_t hsvMisses = 0;
+
+	// Native GD per-frame workload counters (sampled once per frame from PlayLayer)
+	int gdMovedCount = 0;
+	int gdAreaMovedCount = 0;
+	int gdActiveObjects = 0;
+	int gdSpawnCount = 0;
+	int gdParticleCount = 0;
+
+	double totalMoveMs() const {
+		return phaseMs[static_cast<size_t>(UpdatePhase::MoveStepOther)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::MoveActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::RotateActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::TransformActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::DynamicActions)] +
+		       phaseMs[static_cast<size_t>(UpdatePhase::FollowActions)];
+	}
 };
 
 class LevelTelemetry {
 public:
 	static LevelTelemetry& get();
 
-	// Automatically called from PlayLayer lifecycle hooks
-	void resetLoadCounters() { m_skippedLdmObjects = 0; }
-	void incSkippedLdmObject() { m_skippedLdmObjects++; }
 	void beginLevel(PlayLayer* pl);
 	void markCompleted();
 	void endLevel(char const* reason = "quit");
 
-	// Called once per frame from Profiler::beginFrame()
-	void recordFrame(TelemetryFrame const& f);
+	void recordFrame(TelemetryFrame f);
 
 	bool isActive() const { return m_active; }
 	std::string const& lastLogPath() const { return m_lastLogPath; }
@@ -63,18 +70,19 @@ private:
 		uint32_t startSec = 0;
 		uint32_t frames = 0;
 		float maxPercent = 0.0f;
+		int cpuCore = -1;
+		int cpuMhz = 0;
+		int primeMhz = 0;
 		double sumFrameMs = 0.0;
 		double maxFrameMs = 0.0;
 		double sumDrawSceneMs = 0.0;
 		double sumGameUpdateMs = 0.0;
 		double sumMoveMs = 0.0;
-		double sumAreaMs = 0.0;
 		double sumVisMs = 0.0;
 		double sumBatchMs = 0.0;
 		double sumShadersMs = 0.0;
 		double sumPartMs = 0.0;
-		double sumPostMs = 0.0;
-		double sumSwapMs = 0.0;
+		uint64_t sumSubsteps = 0;
 		uint64_t sumDraws = 0;
 		uint64_t sumQuads = 0;
 		uint32_t hitch17 = 0;
@@ -104,7 +112,6 @@ private:
 	int m_levelId = 0;
 	int m_reportedObjects = 0;
 	int m_loadedObjects = 0;
-	uint32_t m_skippedLdmObjects = 0;
 	bool m_levelHasLdm = false;
 	bool m_levelLdmEnabled = false;
 	bool m_practiceMode = false;
@@ -123,12 +130,12 @@ private:
 	std::vector<float> m_frameTimes;
 
 	// Frametime distribution histogram
-	uint64_t m_histUnder9 = 0;    // >= 111 FPS
-	uint64_t m_hist9to17 = 0;     // 59..111 FPS
-	uint64_t m_hist17to33 = 0;    // 30..59 FPS
-	uint64_t m_hist33to50 = 0;    // 20..30 FPS
-	uint64_t m_hist50to100 = 0;   // 10..20 FPS (micro-freeze)
-	uint64_t m_histOver100 = 0;   // < 10 FPS (hard freeze)
+	uint64_t m_histUnder9 = 0;
+	uint64_t m_hist9to17 = 0;
+	uint64_t m_hist17to33 = 0;
+	uint64_t m_hist33to50 = 0;
+	uint64_t m_hist50to100 = 0;
+	uint64_t m_histOver100 = 0;
 
 	// Sum & Peak timings
 	double m_sumFrameMs = 0.0, m_maxFrameMs = 0.0;
@@ -137,27 +144,24 @@ private:
 	double m_sumSwapMs = 0.0, m_maxSwapMs = 0.0;
 	double m_sumPacerMs = 0.0, m_maxPacerMs = 0.0;
 	double m_sumGameUpdateMs = 0.0, m_maxGameUpdateMs = 0.0;
-	double m_sumMoveMs = 0.0, m_maxMoveMs = 0.0;
-	double m_sumAreaMs = 0.0, m_maxAreaMs = 0.0;
-	double m_sumVisMs = 0.0, m_maxVisMs = 0.0;
+	std::array<double, kUpdatePhaseCount> m_sumPhaseMs{};
+	std::array<double, kUpdatePhaseCount> m_maxPhaseMs{};
 	double m_sumBatchMs = 0.0, m_maxBatchMs = 0.0;
 	double m_sumPartUpdMs = 0.0, m_maxPartUpdMs = 0.0;
 	double m_sumPartDrawMs = 0.0, m_maxPartDrawMs = 0.0;
 	double m_sumShadersMs = 0.0, m_maxShadersMs = 0.0;
 
-	// Sum & Peak counters
+	// Counters
+	uint64_t m_sumSubsteps = 0; uint32_t m_maxSubsteps = 0;
 	uint64_t m_sumDraws = 0; uint32_t m_maxDraws = 0;
 	uint64_t m_sumQuads = 0; uint32_t m_maxQuads = 0;
 	uint64_t m_sumCulledBatches = 0;
 	uint64_t m_sumCulledParticles = 0;
-	uint64_t m_sumFastTransforms = 0;
-	uint64_t m_sumFallbackTransforms = 0;
-	uint64_t m_sumSkippedVirt = 0;
-	uint64_t m_sumDirtyRange = 0;
 	uint64_t m_sumGpuRing = 0;
-	uint64_t m_sumGpuInstanced = 0;
-	uint64_t m_sumHsvHits = 0;
-	uint64_t m_sumHsvMisses = 0;
+	uint64_t m_sumMoved = 0; int m_maxMoved = 0;
+	uint64_t m_sumAreaMoved = 0; int m_maxAreaMoved = 0;
+	uint64_t m_sumActiveObjs = 0; int m_maxActiveObjs = 0;
+	uint64_t m_sumSpawns = 0; int m_maxSpawns = 0;
 
 	// 5-second timeline buckets & top 12 worst spikes
 	std::vector<TimeBucket> m_buckets;

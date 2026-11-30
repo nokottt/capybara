@@ -1,5 +1,4 @@
 #include "SimdMath.hpp"
-#include "Config.hpp"
 
 #include <cstring>
 
@@ -54,7 +53,6 @@ void SimdMath::detect() {
 		}
 	}
 #elif CAPYBARA_ARM_NEON
-	// All AArch64 (ARM64) CPUs guarantee 128-bit Advanced SIMD (NEON)
 	g_hasNEON = true;
 #endif
 }
@@ -104,34 +102,12 @@ static void avx2StreamCopy(uint8_t* d, uint8_t const* s, size_t byteCount) {
 	}
 	_mm_sfence();
 }
-#elif CAPYBARA_ARM_NEON
-static void neonCopyQuads(uint8_t* d, uint8_t const* s, size_t byteCount) {
-	size_t i = 0;
-	for (; i + 64 <= byteCount; i += 64) {
-		uint8x16_t v0 = vld1q_u8(s + i);
-		uint8x16_t v1 = vld1q_u8(s + i + 16);
-		uint8x16_t v2 = vld1q_u8(s + i + 32);
-		uint8x16_t v3 = vld1q_u8(s + i + 48);
-		vst1q_u8(d + i, v0);
-		vst1q_u8(d + i + 16, v1);
-		vst1q_u8(d + i + 32, v2);
-		vst1q_u8(d + i + 48, v3);
-	}
-	if (i < byteCount) {
-		std::memcpy(d + i, s + i, byteCount - i);
-	}
-}
 #endif
 
 void SimdMath::fastCopyQuads(void* dst, void const* src, size_t byteCount) {
 #if CAPYBARA_X86_SIMD
-	if (Settings::useSimdParticles() && hasAVX2() && byteCount >= 256 && (reinterpret_cast<uintptr_t>(dst) & 31u) == 0) {
+	if (hasAVX2() && byteCount >= 256 && (reinterpret_cast<uintptr_t>(dst) & 31u) == 0) {
 		avx2StreamCopy(static_cast<uint8_t*>(dst), static_cast<uint8_t const*>(src), byteCount);
-		return;
-	}
-#elif CAPYBARA_ARM_NEON
-	if (Settings::useSimdParticles() && byteCount >= 128) {
-		neonCopyQuads(static_cast<uint8_t*>(dst), static_cast<uint8_t const*>(src), byteCount);
 		return;
 	}
 #endif

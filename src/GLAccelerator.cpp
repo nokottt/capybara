@@ -3,7 +3,6 @@
 #include "HardwareRouter.hpp"
 #include "Profiler.hpp"
 #include "SimdMath.hpp"
-#include "WorkerPool.hpp"
 
 #include <cstring>
 
@@ -60,28 +59,19 @@ GLAccelerator& GLAccelerator::get() {
 }
 
 bool GLAccelerator::isPersistentActive() const {
+#ifdef GEODE_IS_WINDOWS
 	return Settings::useGpuRing() && m_mode == GLBackendMode::PersistentRingGL44 && m_mappedBase != nullptr && m_ringVBO != 0;
+#else
+	return false;
+#endif
 }
 
 const char* GLAccelerator::backendName() const {
 	switch (m_mode) {
 		case GLBackendMode::PersistentRingGL44: return "GL4.4 Ring";
-		case GLBackendMode::OrphaningFallback:  return "GL Orphan";
-		case GLBackendMode::Disabled:           return "Stock GL";
+		case GLBackendMode::StockGL:            return "Native GL";
 		default:                                return "Init";
 	}
-}
-
-void GLAccelerator::setPendingDirtyRange(CCTextureAtlas* atlas, uint32_t minIdx, uint32_t maxIdx) {
-	m_pendingAtlas = atlas;
-	m_pendingMinIdx = minIdx;
-	m_pendingMaxIdx = maxIdx;
-}
-
-void GLAccelerator::clearPendingDirtyRange() {
-	m_pendingAtlas = nullptr;
-	m_pendingMinIdx = 0;
-	m_pendingMaxIdx = 0;
 }
 
 void GLAccelerator::ensureInitialized() {
@@ -118,7 +108,7 @@ void GLAccelerator::ensureInitialized() {
 					glBindBuffer(GL_ARRAY_BUFFER, 0);
 
 					m_mode = GLBackendMode::PersistentRingGL44;
-					log::info("[Capybara] GPU: {} | GL: {} | Persistent Ring ({} MB VRAM)", m_gpuRenderer, m_glVersion, TOTAL_BYTES / (1024 * 1024));
+					log::info("[Capybara] GL4.4 Persistent Ring ready ({} MB VRAM)", TOTAL_BYTES / (1024 * 1024));
 					return;
 				}
 			}
@@ -127,17 +117,14 @@ void GLAccelerator::ensureInitialized() {
 			m_ringVBO = 0;
 		}
 	}
-
-	m_mode = GLBackendMode::OrphaningFallback;
-	log::info("[Capybara] GPU: {} | GL: {} | Universal Buffer Orphaning fallback", m_gpuRenderer, m_glVersion);
-#else
-	m_mode = GLBackendMode::OrphaningFallback;
 #endif
+
+	m_mode = GLBackendMode::StockGL;
 }
 
 void GLAccelerator::beginFrame() {
 	m_frameCounter++;
-	clearPendingDirtyRange();
+#ifdef GEODE_IS_WINDOWS
 	if (m_mode != GLBackendMode::PersistentRingGL44) {
 		return;
 	}
@@ -145,7 +132,6 @@ void GLAccelerator::beginFrame() {
 	m_frameIdx = (m_frameIdx + 1) % RING_FRAMES;
 	m_slotOffset = 0;
 
-#ifdef GEODE_IS_WINDOWS
 	void* fence = m_fences[m_frameIdx];
 	if (fence != nullptr) {
 		GLenum res = fnClientWaitSync(fence, 0, 0);
@@ -159,11 +145,10 @@ void GLAccelerator::beginFrame() {
 }
 
 void GLAccelerator::endFrame() {
+#ifdef GEODE_IS_WINDOWS
 	if (m_mode != GLBackendMode::PersistentRingGL44) {
 		return;
 	}
-
-#ifdef GEODE_IS_WINDOWS
 	if (m_fences[m_frameIdx] != nullptr) {
 		fnDeleteSync(m_fences[m_frameIdx]);
 	}
@@ -171,9 +156,7 @@ void GLAccelerator::endFrame() {
 #endif
 }
 
-bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboReady) {
-	// Static atlases upload ONCE via stock VBO (setting nativeVboReady=true) and stay clean (0 bytes/frame!).
-	// Dynamic atlases (dirty 2+ frames within 4 frames) stream through Dirty-Range or Persistent Ring!
+bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas) {
 	const uintptr_t key = reinterpret_cast<uintptr_t>(atlas);
 	const size_t hashIdx = ((key >> 4) ^ (key >> 12)) & (TRACK_SLOTS - 1u);
 	auto& entry = m_atlasTrack[hashIdx];
@@ -184,12 +167,9 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboRead
 			entry.lastCapacity = atlas->m_uCapacity;
 			entry.lastVboId = curVboId;
 			entry.streak = 1u;
-			entry.nativeVboReady = true;
 			entry.lastDirtyFrame = m_frameCounter;
-			outNativeVboReady = false;
 			return false;
 		}
-		outNativeVboReady = entry.nativeVboReady;
 		if (entry.lastDirtyFrame == m_frameCounter) {
 			return entry.streak >= 2u;
 		}
@@ -197,7 +177,6 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboRead
 			entry.streak = (entry.streak < 100u) ? (entry.streak + 1u) : 100u;
 		} else {
 			entry.streak = 1u;
-			entry.nativeVboReady = true;
 		}
 		entry.lastDirtyFrame = m_frameCounter;
 		return entry.streak >= 2u;
@@ -208,71 +187,16 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboRead
 	entry.streak = 1u;
 	entry.lastCapacity = atlas->m_uCapacity;
 	entry.lastVboId = curVboId;
-	entry.nativeVboReady = true; // First frame falls through to stock drawNumberOfQuads, which fills native VBO!
-	outNativeVboReady = false;
 	return false;
 }
 
-bool GLAccelerator::tryDrawDirtyRangeNative(
-	CCTextureAtlas* atlas,
-	unsigned int n,
-	unsigned int start,
-	uint32_t minIdx,
-	uint32_t maxIdx
-) {
-	if (!Settings::useDirtyRangeUpload() || start != 0) {
-		return false;
-	}
-	if (atlas->m_pBuffersVBO[0] == 0 || atlas->m_pBuffersVBO[1] == 0) {
-		return false;
-	}
-	if (minIdx > maxIdx || maxIdx >= atlas->m_uCapacity || n > 16383u) {
-		return false;
-	}
-
-	const uint32_t span = (maxIdx - minIdx) + 1u;
-	// Only worth surgical sub-upload when < 35% of the batch changed (otherwise full ring stream wins!)
-	if (span * 3u >= n) {
-		return false;
-	}
-
-	constexpr size_t quadSize = sizeof(ccV3F_C4B_T2F_Quad);
-	const GLintptr byteOffset = static_cast<GLintptr>(minIdx) * static_cast<GLintptr>(quadSize);
-	const GLsizeiptr byteSize = static_cast<GLsizeiptr>(span) * static_cast<GLsizeiptr>(quadSize);
-
-	ccGLEnableVertexAttribs(kCCVertexAttribFlag_PosColorTex);
-	ccGLBindTexture2D(atlas->m_pTexture->getName());
-
-	glBindBuffer(GL_ARRAY_BUFFER, atlas->m_pBuffersVBO[0]);
-	glBufferSubData(GL_ARRAY_BUFFER, byteOffset, byteSize, atlas->m_pQuads + minIdx);
-	atlas->m_bDirty = false;
-
-	constexpr GLsizei stride = static_cast<GLsizei>(sizeof(ccV3F_C4B_T2F));
-	glVertexAttribPointer(
-		kCCVertexAttrib_Position, 3, GL_FLOAT, GL_FALSE, stride,
-		reinterpret_cast<const void*>(offsetof(ccV3F_C4B_T2F, vertices))
-	);
-	glVertexAttribPointer(
-		kCCVertexAttrib_Color, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
-		reinterpret_cast<const void*>(offsetof(ccV3F_C4B_T2F, colors))
-	);
-	glVertexAttribPointer(
-		kCCVertexAttrib_TexCoords, 2, GL_FLOAT, GL_FALSE, stride,
-		reinterpret_cast<const void*>(offsetof(ccV3F_C4B_T2F, texCoords))
-	);
-
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, atlas->m_pBuffersVBO[1]);
-	glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(n * 6), GL_UNSIGNED_SHORT, nullptr);
-
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
-	Profiler::get().incDirtyRangeUpload();
-	return true;
-}
-
 bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned int start) {
-	if (!atlas || !atlas->m_bDirty || n < 32 || n > 16383) {
+#ifdef GEODE_IS_WINDOWS
+	if (!Settings::useGpuRing() || !atlas || !atlas->m_bDirty || n < 32 || n > 16383) {
+		return false;
+	}
+	ensureInitialized();
+	if (m_mode != GLBackendMode::PersistentRingGL44 || !m_mappedBase || m_ringVBO == 0) {
 		return false;
 	}
 	if (!atlas->m_pQuads || !atlas->m_pTexture || atlas->m_pBuffersVBO[1] == 0) {
@@ -281,61 +205,22 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 	if (start + n > atlas->m_uCapacity || n > atlas->m_uCapacity) {
 		return false;
 	}
-
-	bool nativeVboReady = false;
-	const bool dynamic = isDynamicAtlas(atlas, nativeVboReady);
-
-	// Fast Path A: Surgical Dirty-Range Upload (uploads ONLY the tiny changed slice [minIdx..maxIdx]!)
-	if (nativeVboReady && m_pendingAtlas == atlas && m_pendingMinIdx <= m_pendingMaxIdx) {
-		if (tryDrawDirtyRangeNative(atlas, n, start, m_pendingMinIdx, m_pendingMaxIdx)) {
-			return true;
-		}
-	}
-
-	if (!Settings::useGpuRing()) {
-		return false;
-	}
-	ensureInitialized();
-
-	if (m_mode != GLBackendMode::PersistentRingGL44 || !m_mappedBase || m_ringVBO == 0) {
+	if (!isDynamicAtlas(atlas)) {
 		return false;
 	}
 
-	// Let one-shot static atlases populate their native VBO once and clear m_bDirty
-	if (!dynamic) {
-		return false;
-	}
-
-	// Fast Path B: Full Persistent Mapped VRAM Ring + Multi-Threaded AVX2 non-temporal streaming
 	constexpr size_t quadSize = sizeof(ccV3F_C4B_T2F_Quad);
 	const size_t bytesNeeded = static_cast<size_t>(n) * quadSize;
-
 	const size_t alignedOffset = (m_slotOffset + 63u) & ~63u;
 	if (alignedOffset + bytesNeeded > SLOT_BYTES) {
 		return false;
 	}
 
-	// Since we bypassed native VBO, mark nativeVboReady=false so we don't try partial sub-updates on stale VBO later
-	const uintptr_t key = reinterpret_cast<uintptr_t>(atlas);
-	m_atlasTrack[((key >> 4) ^ (key >> 12)) & (TRACK_SLOTS - 1u)].nativeVboReady = false;
-
 	const size_t globalByteOffset = m_frameIdx * SLOT_BYTES + alignedOffset;
-	uint8_t* dstBase = m_mappedBase + globalByteOffset;
-	auto const* srcBase = reinterpret_cast<uint8_t const*>(atlas->m_pQuads + start);
-
-	if (n >= 1024u && Settings::useCpuMultiThread()) {
-		WorkerPool::get().parallelFor(n, 512u, [&](size_t begin, size_t end, uint32_t) {
-			const size_t byteOff = begin * quadSize;
-			const size_t byteLen = (end - begin) * quadSize;
-			SimdMath::fastCopyQuads(dstBase + byteOff, srcBase + byteOff, byteLen);
-		});
-	} else {
-		SimdMath::fastCopyQuads(dstBase, srcBase, bytesNeeded);
-	}
+	SimdMath::fastCopyQuads(m_mappedBase + globalByteOffset, atlas->m_pQuads + start, bytesNeeded);
 	m_slotOffset = alignedOffset + bytesNeeded;
 
-	// GD on Windows runs with CC_TEXTURE_ATLAS_USE_VAO == 0 (default VAO 0).
-	// Always sync Cocos2d-x vertex attrib flags and unbind BOTH VBO and EBO after drawing!
+	// GD runs with VAO == 0: sync vertex attrib flags and unbind VBO/EBO cleanly
 	ccGLEnableVertexAttribs(kCCVertexAttribFlag_PosColorTex);
 	ccGLBindTexture2D(atlas->m_pTexture->getName());
 
@@ -364,9 +249,16 @@ bool GLAccelerator::tryDrawAtlas(CCTextureAtlas* atlas, unsigned int n, unsigned
 
 	Profiler::get().incGpuRingUpload();
 	return true;
+#else
+	(void)atlas;
+	(void)n;
+	(void)start;
+	return false;
+#endif
 }
 
 bool GLAccelerator::tryDrawParticleQuads(CCParticleSystemQuad* ps) {
+#ifdef GEODE_IS_WINDOWS
 	if (!isPersistentActive() || !ps) {
 		return false;
 	}
@@ -422,36 +314,9 @@ bool GLAccelerator::tryDrawParticleQuads(CCParticleSystemQuad* ps) {
 
 	Profiler::get().incGpuRingUpload();
 	return true;
-}
-
-void GLAccelerator::tryOrphanAtlas(CCTextureAtlas* atlas) {
-#ifdef GEODE_IS_ANDROID
-	// Never re-allocate large VBOs via glBufferData(nullptr) on mobile tiled GPUs (Adreno/Mali):
-	// it causes ~300+ MB/s ION/DMA allocations and severe driver stalls! Use Dirty-Range SubData instead.
-	(void)atlas;
-	return;
 #else
-	if (!Settings::useGpuRing()) {
-		return;
-	}
-	ensureInitialized();
-
-	if (m_mode != GLBackendMode::OrphaningFallback || !atlas || !atlas->m_bDirty) {
-		return;
-	}
-	if (atlas->m_pBuffersVBO[0] == 0 || atlas->m_uCapacity < 32) {
-		return;
-	}
-
-	glBindBuffer(GL_ARRAY_BUFFER, atlas->m_pBuffersVBO[0]);
-	glBufferData(
-		GL_ARRAY_BUFFER,
-		static_cast<GLsizeiptr>(sizeof(ccV3F_C4B_T2F_Quad) * (atlas->m_uCapacity + 1)),
-		nullptr,
-		GL_STREAM_DRAW
-	);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	Profiler::get().incGpuOrphanUpload();
+	(void)ps;
+	return false;
 #endif
 }
 

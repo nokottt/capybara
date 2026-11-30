@@ -17,6 +17,55 @@ Profiler& Profiler::get() {
 	return instance;
 }
 
+bool Profiler::beginGameUpdateRoot(Clock::time_point& outRootStart) {
+	if (m_phaseDepth != 0) {
+		return false;
+	}
+	auto now = Clock::now();
+	outRootStart = now;
+	m_phaseStack[0] = PhaseStackEntry{ UpdatePhase::UpdateOther, now };
+	m_phaseDepth = 1;
+	return true;
+}
+
+void Profiler::endGameUpdateRoot(Clock::time_point rootStart) {
+	if (m_phaseDepth == 0) {
+		return;
+	}
+	auto now = Clock::now();
+	auto& top = m_phaseStack[m_phaseDepth - 1];
+	m_cur.phaseMs[static_cast<size_t>(top.phase)] +=
+		std::chrono::duration<double, std::milli>(now - top.resumeTime).count();
+	m_phaseDepth = 0;
+	m_cur.gameUpdateMs += std::chrono::duration<double, std::milli>(now - rootStart).count();
+}
+
+bool Profiler::pushUpdatePhase(UpdatePhase phase) {
+	// Only attribute sub-phases when running inside GJBaseGameLayer::update()
+	if (m_phaseDepth == 0 || m_phaseDepth >= MAX_PHASE_DEPTH) {
+		return false;
+	}
+	auto now = Clock::now();
+	auto& parent = m_phaseStack[m_phaseDepth - 1];
+	m_cur.phaseMs[static_cast<size_t>(parent.phase)] +=
+		std::chrono::duration<double, std::milli>(now - parent.resumeTime).count();
+	m_phaseStack[m_phaseDepth] = PhaseStackEntry{ phase, now };
+	m_phaseDepth++;
+	return true;
+}
+
+void Profiler::popUpdatePhase() {
+	if (m_phaseDepth <= 1) {
+		return;
+	}
+	auto now = Clock::now();
+	auto& top = m_phaseStack[m_phaseDepth - 1];
+	m_cur.phaseMs[static_cast<size_t>(top.phase)] +=
+		std::chrono::duration<double, std::milli>(now - top.resumeTime).count();
+	m_phaseDepth--;
+	m_phaseStack[m_phaseDepth - 1].resumeTime = now;
+}
+
 void Profiler::beginFrame() {
 	auto now = Clock::now();
 	if (m_hasFrameStart) {
@@ -40,34 +89,28 @@ void Profiler::beginFrame() {
 
 	lerp(m_smooth.frameMs, m_cur.frameMs);
 	lerp(m_smooth.gameUpdateMs, m_cur.gameUpdateMs);
-	lerp(m_smooth.moveActionsMs, m_cur.moveActionsMs);
-	lerp(m_smooth.areaActionsMs, m_cur.areaActionsMs);
-	lerp(m_smooth.visibilityMs, m_cur.visibilityMs);
+	for (size_t i = 0; i < kUpdatePhaseCount; ++i) {
+		lerp(m_smooth.phaseMs[i], m_cur.phaseMs[i]);
+	}
 	lerp(m_smooth.batchDrawMs, m_cur.batchDrawMs);
 	lerp(m_smooth.particleUpdateMs, m_cur.particleUpdateMs);
 	lerp(m_smooth.particleDrawMs, m_cur.particleDrawMs);
 	lerp(m_smooth.shadersMs, m_cur.shadersMs);
 
+	m_smooth.commandSubsteps = m_cur.commandSubsteps;
 	m_smooth.drawCalls = m_cur.drawCalls;
 	m_smooth.quadsDrawn = m_cur.quadsDrawn;
 	m_smooth.culledBatches = m_cur.culledBatches;
 	m_smooth.culledParticles = m_cur.culledParticles;
 	m_smooth.gpuRingUploads = m_cur.gpuRingUploads;
-	m_smooth.gpuOrphanUploads = m_cur.gpuOrphanUploads;
-	m_smooth.dirtyRangeUploads = m_cur.dirtyRangeUploads;
-	m_smooth.gpuInstanced = m_cur.gpuInstanced;
-	m_smooth.skippedVirt = m_cur.skippedVirt;
-	m_smooth.fastTransforms = m_cur.fastTransforms;
-	m_smooth.hsvHits = m_cur.hsvHits;
-	m_smooth.mtJobs = m_cur.mtJobs;
 
 	if (m_cur.frameMs > 0.0 && m_cur.frameMs < 1000.0) {
 		BenchmarkManager::get().recordFrameSample(FrameSample{
 			m_cur.frameMs,
 			m_cur.gameUpdateMs,
-			m_cur.moveActionsMs,
-			m_cur.areaActionsMs,
-			m_cur.visibilityMs,
+			m_cur.totalMoveMs(),
+			m_cur.areaMs(),
+			m_cur.visibilityMs(),
 			m_cur.batchDrawMs,
 			m_cur.particleUpdateMs + m_cur.particleDrawMs,
 			m_cur.shadersMs,
@@ -77,37 +120,30 @@ void Profiler::beginFrame() {
 
 		if (LevelTelemetry::get().isActive()) {
 			double netDrawScene = std::max(0.0, m_cur.drawSceneMs - m_cur.swapBuffersMs - m_cur.postProcessMs);
-			LevelTelemetry::get().recordFrame(TelemetryFrame{
-				m_cur.frameMs,
-				netDrawScene,
-				m_cur.postProcessMs,
-				m_cur.swapBuffersMs,
-				m_cur.pacerMs,
-				m_cur.gameUpdateMs,
-				m_cur.moveActionsMs,
-				m_cur.areaActionsMs,
-				m_cur.visibilityMs,
-				m_cur.batchDrawMs,
-				m_cur.particleUpdateMs,
-				m_cur.particleDrawMs,
-				m_cur.shadersMs,
-				m_cur.drawCalls,
-				m_cur.quadsDrawn,
-				m_cur.culledBatches,
-				m_cur.culledParticles,
-				m_cur.fastTransforms,
-				m_cur.fallbackTransforms,
-				m_cur.skippedVirt,
-				m_cur.dirtyRangeUploads,
-				m_cur.gpuRingUploads,
-				m_cur.gpuInstanced,
-				m_cur.hsvHits,
-				m_cur.hsvMisses
-			});
+			TelemetryFrame tf{};
+			tf.frameMs = m_cur.frameMs;
+			tf.drawSceneMs = netDrawScene;
+			tf.postProcessMs = m_cur.postProcessMs;
+			tf.swapBuffersMs = m_cur.swapBuffersMs;
+			tf.pacerMs = m_cur.pacerMs;
+			tf.gameUpdateMs = m_cur.gameUpdateMs;
+			tf.phaseMs = m_cur.phaseMs;
+			tf.commandSubsteps = m_cur.commandSubsteps;
+			tf.batchDrawMs = m_cur.batchDrawMs;
+			tf.particleUpdateMs = m_cur.particleUpdateMs;
+			tf.particleDrawMs = m_cur.particleDrawMs;
+			tf.shadersMs = m_cur.shadersMs;
+			tf.drawCalls = m_cur.drawCalls;
+			tf.quadsDrawn = m_cur.quadsDrawn;
+			tf.culledBatches = m_cur.culledBatches;
+			tf.culledParticles = m_cur.culledParticles;
+			tf.gpuRingUploads = m_cur.gpuRingUploads;
+			LevelTelemetry::get().recordFrame(tf);
 		}
 	}
 
 	m_cur = FrameMetrics{};
+	m_phaseDepth = 0;
 }
 
 void Profiler::endFrame() {
@@ -136,15 +172,15 @@ void Profiler::attachOverlay(CCNode* parent) {
 
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-	m_overlayBg = CCLayerColor::create(ccc4(10, 14, 22, 185), 228.f, 168.f);
+	m_overlayBg = CCLayerColor::create(ccc4(10, 14, 22, 185), 232.f, 166.f);
 	m_overlayBg->setID("capybara-profiler-overlay"_spr);
 	m_overlayBg->setZOrder(99999);
-	m_overlayBg->setPosition({ 6.f, winSize.height - 174.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 172.f });
 	m_overlayBg->setVisible(Settings::profilerOverlay.load(std::memory_order_relaxed));
 
-	m_overlayLabel = CCLabelBMFont::create("Capybara v0.5 [F8/F9/F10]", "chatFont.fnt");
+	m_overlayLabel = CCLabelBMFont::create("Capybara v1.0.0", "chatFont.fnt");
 	m_overlayLabel->setAnchorPoint({ 0.f, 1.f });
-	m_overlayLabel->setPosition({ 6.f, 164.f });
+	m_overlayLabel->setPosition({ 6.f, 162.f });
 	m_overlayLabel->setScale(0.45f);
 	m_overlayBg->addChild(m_overlayLabel);
 
@@ -180,11 +216,10 @@ void Profiler::redrawFrametimeGraph() {
 	}
 	m_graphNode->clear();
 
-	constexpr float graphW = 216.f;
+	constexpr float graphW = 218.f;
 	constexpr float graphH = 26.f;
-	constexpr float maxMs = 33.33f; // 30 FPS ceiling on graph
+	constexpr float maxMs = 33.33f;
 
-	// Subtle graph background + 16.67ms (60 FPS) reference line
 	CCPoint bgVerts[4] = {
 		{ 0.f, 0.f }, { graphW, 0.f }, { graphW, graphH }, { 0.f, graphH }
 	};
@@ -245,8 +280,8 @@ void Profiler::updateOverlayText() {
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
 		: (Settings::isStockBypass()
-			? fmt::format("Capybara v0.9.5 [STOCK] | LOG")
-			: fmt::format("Capybara v0.9.5 | {}", tier));
+			? fmt::format("Capybara v1.0 [STOCK] | LOG")
+			: fmt::format("Capybara v1.0 | {}", tier));
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 206.f, 38.f });
@@ -265,33 +300,36 @@ void Profiler::updateOverlayText() {
 		return;
 	}
 
-	m_overlayBg->setContentSize({ 234.f, 178.f });
-	m_overlayBg->setPosition({ 6.f, winSize.height - 184.f });
-	m_overlayLabel->setPosition({ 6.f, 174.f });
+	m_overlayBg->setContentSize({ 234.f, 166.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 172.f });
+	m_overlayLabel->setPosition({ 6.f, 162.f });
 	if (m_graphNode) {
 		m_graphNode->setVisible(true);
 		redrawFrametimeGraph();
 	}
 
+	auto ph = [&](UpdatePhase p) { return m_smooth.phaseMs[static_cast<size_t>(p)]; };
+	double effSpw = ph(UpdatePhase::Effects) + ph(UpdatePhase::SpawnTriggers);
+	double othUpd = ph(UpdatePhase::UpdateOther) + ph(UpdatePhase::CommandsOther) +
+	                ph(UpdatePhase::PostUpdate) + ph(UpdatePhase::Camera);
+
 	std::string text = fmt::format(
 		"{}\n"
-		"FPS: {:.0f} (1% low: {:.0f}) | {:.2f}ms\n"
-		"Draws: {} | Quads: {}\n"
-		"Update: {:.2f}ms | Move: {:.2f}ms\n"
-		"Area: {:.2f}ms | Vis: {:.2f}ms\n"
-		"Batch: {:.2f}ms | Shaders: {:.2f}ms\n"
-		"Part: {:.2f}/{:.2f}ms | GpuInst: {}\n"
-		"Ring/DR: {}/{} | FastX: {} | MT: {}\n"
-		"SkipVirt: {} | HSVHit: {}",
+		"FPS: {:.0f} (1%: {:.0f}) | {:.2f}ms\n"
+		"Draws: {} | Quads: {} | Sub: {}\n"
+		"Upd: {:.2f}ms | Move: {:.2f}ms\n"
+		"Vis: {:.2f}ms | Area: {:.2f}ms\n"
+		"Eff/Spw: {:.2f} | Coll: {:.2f} | Oth: {:.2f}\n"
+		"Batch: {:.2f}ms | Shdr: {:.2f}ms\n"
+		"Part: {:.2f}/{:.2f}ms | FSR: {}%",
 		header,
 		fps, onePercentLow, avgMs,
-		m_smooth.drawCalls, m_smooth.quadsDrawn,
-		m_smooth.gameUpdateMs, m_smooth.moveActionsMs,
-		m_smooth.areaActionsMs, m_smooth.visibilityMs,
+		m_smooth.drawCalls, m_smooth.quadsDrawn, m_smooth.commandSubsteps,
+		m_smooth.gameUpdateMs, m_smooth.totalMoveMs(),
+		ph(UpdatePhase::Visibility), ph(UpdatePhase::AreaActions),
+		effSpw, ph(UpdatePhase::Collisions), othUpd,
 		m_smooth.batchDrawMs, m_smooth.shadersMs,
-		m_smooth.particleUpdateMs, m_smooth.particleDrawMs, m_smooth.gpuInstanced,
-		m_smooth.gpuRingUploads, m_smooth.dirtyRangeUploads, m_smooth.fastTransforms, m_smooth.mtJobs,
-		m_smooth.skippedVirt, m_smooth.hsvHits
+		m_smooth.particleUpdateMs, m_smooth.particleDrawMs, Settings::effectiveRenderScale()
 	);
 
 	m_overlayLabel->setString(text.c_str());

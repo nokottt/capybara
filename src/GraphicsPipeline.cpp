@@ -184,7 +184,9 @@ bool GraphicsPipeline::compileRcasProgram() {
 	m_uSharpnessLoc = glGetUniformLocation(prog, "uSharpness");
 	m_uTexelSizeLoc = glGetUniformLocation(prog, "uTexelSize");
 
+#ifndef GEODE_IS_ANDROID
 	glGenTextures(1, &m_copyTex);
+#endif
 	return true;
 }
 
@@ -277,7 +279,7 @@ void GraphicsPipeline::ensureInitialized() {
 	if (HardwareRouter::get().glMajor() >= 3) {
 		m_rcasReady = compileRcasProgram();
 		if (m_rcasReady) {
-			log::info("[Capybara] FidelityFX RCAS & FSR Render Scaler ready (max anisotropy: {:.0f}x).", m_maxAniso);
+			log::info("[Capybara] FSR Render Scaler & RCAS ready (max anisotropy: {:.0f}x).", m_maxAniso);
 		}
 	}
 #endif
@@ -309,12 +311,13 @@ void GraphicsPipeline::applyAnisotropy(GLuint textureId) {
 void GraphicsPipeline::beginScaledPass() {
 	m_scalePassActive = false;
 	m_postProcessedThisFrame = false;
+	m_shaderLayerDepth = 0;
 
 	int scalePct = Settings::effectiveRenderScale();
 	if (scalePct >= 100) {
 		return;
 	}
-	// Apply render scale only in gameplay or stress bench (keeps menus 100% razor-sharp & touch/scroll exact!)
+	// Apply render scale only inside PlayLayer or stress benchmark (menus stay 100% native!)
 	if (PlayLayer::get() == nullptr && !BenchmarkManager::get().isBusy()) {
 		return;
 	}
@@ -324,23 +327,36 @@ void GraphicsPipeline::beginScaledPass() {
 		return;
 	}
 
-	// Ensure GL_VIEWPORT reflects the canonical full-screen viewport before sampling it
-	if (auto* dir = CCDirector::sharedDirector()) {
-		dir->setViewport();
+	auto* dir = CCDirector::sharedDirector();
+	auto* glView = dir ? dir->getOpenGLView() : nullptr;
+	if (!dir || !glView) {
+		return;
 	}
 
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
-	glGetIntegerv(GL_VIEWPORT, m_fullViewport);
+	// Read canonical viewport from Cocos2d-x without extra glGetIntegerv(GL_VIEWPORT) stalls
+	auto const& vpRect = glView->getViewPortRect();
+	m_fullViewport[0] = static_cast<GLint>(std::lround(vpRect.origin.x));
+	m_fullViewport[1] = static_cast<GLint>(std::lround(vpRect.origin.y));
+	m_fullViewport[2] = static_cast<GLint>(std::lround(vpRect.size.width));
+	m_fullViewport[3] = static_cast<GLint>(std::lround(vpRect.size.height));
 	if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) {
-		return;
+		auto frameSz = glView->getFrameSize();
+		m_fullViewport[0] = 0;
+		m_fullViewport[1] = 0;
+		m_fullViewport[2] = static_cast<GLint>(std::lround(frameSz.width));
+		m_fullViewport[3] = static_cast<GLint>(std::lround(frameSz.height));
+		if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) {
+			return;
+		}
 	}
 
 	GLsizei targetW = std::max<GLsizei>(320, (m_fullViewport[2] * scalePct) / 100);
 	GLsizei targetH = std::max<GLsizei>(180, (m_fullViewport[3] * scalePct) / 100);
-
 	if (!ensureScaleFbo(targetW, targetH)) {
 		return;
 	}
+
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
 
 	m_scaleRatioX = static_cast<float>(m_scaledW) / static_cast<float>(m_fullViewport[2]);
 	m_scaleRatioY = static_cast<float>(m_scaledH) / static_cast<float>(m_fullViewport[3]);
@@ -351,47 +367,50 @@ void GraphicsPipeline::beginScaledPass() {
 	m_scalePassActive = true;
 }
 
-void GraphicsPipeline::reapplyScaledViewport() {
-	if (m_scalePassActive && m_scaleFbo != 0) {
+void GraphicsPipeline::endShaderLayerPass() {
+	if (m_shaderLayerDepth > 0) {
+		m_shaderLayerDepth--;
+	}
+	if (m_scalePassActive && m_shaderLayerDepth == 0 && m_scaleFbo != 0) {
 		glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
 		glViewport(0, 0, m_scaledW, m_scaledH);
 	}
 }
 
-void GraphicsPipeline::scaleCurrentViewport() {
-	if (!m_scalePassActive || m_scaleFbo == 0) {
-		return;
+bool GraphicsPipeline::applyScaledViewportInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
+	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) {
+		return false;
 	}
-	GLint curFbo = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFbo);
-	if (static_cast<GLuint>(curFbo) != m_scaleFbo) {
-		return;
-	}
-	GLint vp[4] = { 0, 0, 0, 0 };
-	glGetIntegerv(GL_VIEWPORT, vp);
-	GLint sx = static_cast<GLint>(std::lround(static_cast<float>(vp[0] - m_fullViewport[0]) * m_scaleRatioX));
-	GLint sy = static_cast<GLint>(std::lround(static_cast<float>(vp[1] - m_fullViewport[1]) * m_scaleRatioY));
-	GLsizei sw = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(static_cast<float>(vp[2]) * m_scaleRatioX)));
-	GLsizei sh = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(static_cast<float>(vp[3]) * m_scaleRatioY)));
+	auto const& vpRect = view->getViewPortRect();
+	const float px = x * view->getScaleX() + vpRect.origin.x;
+	const float py = y * view->getScaleY() + vpRect.origin.y;
+	const float pw = w * view->getScaleX();
+	const float ph = h * view->getScaleY();
+
+	GLint sx = static_cast<GLint>(std::lround((px - static_cast<float>(m_fullViewport[0])) * m_scaleRatioX));
+	GLint sy = static_cast<GLint>(std::lround((py - static_cast<float>(m_fullViewport[1])) * m_scaleRatioY));
+	GLsizei sw = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(pw * m_scaleRatioX)));
+	GLsizei sh = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(ph * m_scaleRatioY)));
 	glViewport(sx, sy, sw, sh);
+	return true;
 }
 
-void GraphicsPipeline::scaleCurrentScissor() {
-	if (!m_scalePassActive || m_scaleFbo == 0) {
-		return;
+bool GraphicsPipeline::applyScaledScissorInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
+	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) {
+		return false;
 	}
-	GLint curFbo = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFbo);
-	if (static_cast<GLuint>(curFbo) != m_scaleFbo) {
-		return;
-	}
-	GLint sc[4] = { 0, 0, 0, 0 };
-	glGetIntegerv(GL_SCISSOR_BOX, sc);
-	GLint sx = static_cast<GLint>(std::lround(static_cast<float>(sc[0] - m_fullViewport[0]) * m_scaleRatioX));
-	GLint sy = static_cast<GLint>(std::lround(static_cast<float>(sc[1] - m_fullViewport[1]) * m_scaleRatioY));
-	GLsizei sw = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(static_cast<float>(sc[2]) * m_scaleRatioX)));
-	GLsizei sh = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(static_cast<float>(sc[3]) * m_scaleRatioY)));
+	auto const& vpRect = view->getViewPortRect();
+	const float px = x * view->getScaleX() + vpRect.origin.x;
+	const float py = y * view->getScaleY() + vpRect.origin.y;
+	const float pw = w * view->getScaleX();
+	const float ph = h * view->getScaleY();
+
+	GLint sx = static_cast<GLint>(std::lround((px - static_cast<float>(m_fullViewport[0])) * m_scaleRatioX));
+	GLint sy = static_cast<GLint>(std::lround((py - static_cast<float>(m_fullViewport[1])) * m_scaleRatioY));
+	GLsizei sw = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(pw * m_scaleRatioX)));
+	GLsizei sh = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(ph * m_scaleRatioY)));
 	glScissor(sx, sy, sw, sh);
+	return true;
 }
 
 void GraphicsPipeline::endScaledPassAndPostProcess() {
@@ -402,12 +421,12 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 
 	int sharpPct = Settings::effectiveRcasSharpening();
 
-	// Case 1: Active FSR Render Scale FBO pass -> single-pass upscale + RCAS directly into backbuffer!
+	// Case 1: Active FSR Render Scale FBO pass -> single-pass upscale + optional RCAS into backbuffer
 	if (m_scalePassActive) {
 		m_scalePassActive = false;
 
 #ifdef GEODE_IS_ANDROID
-		// Adreno/Mali TBDR optimization: discard Depth/Stencil from GMEM so GPU does NOT resolve it to DDR!
+		// Adreno/Mali TBDR optimization: discard Depth/Stencil from GMEM so GPU does not resolve to DDR
 		if (fnInvalidateFramebuffer) {
 			const GLenum dsAttach = GL_DEPTH_STENCIL_ATTACHMENT;
 			fnInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &dsAttach);
@@ -428,7 +447,6 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 		glActiveTexture(GL_TEXTURE0);
 		ccGLBindTexture2D(m_scaleColorTex);
 
-		// Respect 0% RCAS as ultra-fast 1-tap bilinear upscale (5x fewer texture fetches on mobile GPU!)
 		float effSharp = static_cast<float>(sharpPct) / 100.0f;
 
 		glUseProgram(m_rcasProgram);
@@ -448,7 +466,9 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 		return;
 	}
 
-	// Case 2: Native 100% resolution with FidelityFX RCAS sharpening enabled
+#ifndef GEODE_IS_ANDROID
+	// Case 2 (Desktop only): Native 100% resolution RCAS sharpening
+	// Explicitly disabled on Android because glCopyTexSubImage2D forces a full GMEM->DDR resolve on tiled GPUs!
 	if (sharpPct <= 0) {
 		return;
 	}
@@ -501,12 +521,13 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 
-	glUseProgram(static_cast<GLuint>(prevProg));
+	ccGLUseProgram(static_cast<GLuint>(prevProg));
 	if (blendEnabled) glEnable(GL_BLEND);
 	if (depthEnabled) glEnable(GL_DEPTH_TEST);
 	if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
 	glActiveTexture(static_cast<GLenum>(prevActiveTex));
 	ccGLBindTexture2D(0);
+#endif
 }
 
 } // namespace capybara

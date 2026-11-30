@@ -23,9 +23,9 @@ protected:
 
 private:
 	void buildTabs();
-	void buildPerformanceTab(cocos2d::CCNode* page);
+	void buildModesTab(cocos2d::CCNode* page);
 	void buildGraphicsTab(cocos2d::CCNode* page);
-	void buildBenchmarkTab(cocos2d::CCNode* page);
+	void buildDiagnosticsTab(cocos2d::CCNode* page);
 	void switchTab(int tabIdx);
 
 	void addToggleRow(
@@ -40,36 +40,28 @@ private:
 	);
 
 	void onTabBtn(cocos2d::CCObject* sender);
-	void onPresetAuto(cocos2d::CCObject* sender);
-	void onPresetSport(cocos2d::CCObject* sender);
+	void onPresetQuality(cocos2d::CCObject* sender);
+	void onPresetBalanced(cocos2d::CCObject* sender);
 	void onPresetMaxFps(cocos2d::CCObject* sender);
 
 	void onToggleGpuRing(cocos2d::CCObject* sender);
-	void onToggleDirtyRange(cocos2d::CCObject* sender);
-	void onToggleGpuInstancing(cocos2d::CCObject* sender);
-	void onToggleCpuMT(cocos2d::CCObject* sender);
-	void onToggleBatchFastDraw(cocos2d::CCObject* sender);
-	void onToggleHsvCache(cocos2d::CCObject* sender);
-	void onToggleFastZSort(cocos2d::CCObject* sender);
+	void onToggleBatchFastPath(cocos2d::CCObject* sender);
 	void onToggleParticleCull(cocos2d::CCObject* sender);
-	void onToggleAntiSlowMo(cocos2d::CCObject* sender);
-	void onToggleBigCorePin(cocos2d::CCObject* sender);
-	void onToggleSmartVis(cocos2d::CCObject* sender);
+	void onToggleBgDynamicFps(cocos2d::CCObject* sender);
 	void onToggleHideButtons(cocos2d::CCObject* sender);
 	void onToggleTurboNoGlow(cocos2d::CCObject* sender);
-	void onToggleTurboNoAdditive(cocos2d::CCObject* sender);
 	void onToggleTurboForceLdm(cocos2d::CCObject* sender);
-	void onToggleTurboNoFade(cocos2d::CCObject* sender);
 	void onToggleStockBypass(cocos2d::CCObject* sender);
 	void onToggleProfiler(cocos2d::CCObject* sender);
 	void onToggleCompact(cocos2d::CCObject* sender);
+
 	void onCycleRenderScale(cocos2d::CCObject* sender);
-	void onCycleDecoCull(cocos2d::CCObject* sender);
 	void onCycleShaderRes(cocos2d::CCObject* sender);
 	void onCycleObsPacer(cocos2d::CCObject* sender);
 	void onCycleParticleScale(cocos2d::CCObject* sender);
 	void onCycleRcas(cocos2d::CCObject* sender);
 	void onResetDefaults(cocos2d::CCObject* sender);
+
 	void onRunStressBench(cocos2d::CCObject* sender);
 	void onRunLevelBench(cocos2d::CCObject* sender);
 	void onCopyBenchReport(cocos2d::CCObject* sender);
@@ -83,7 +75,6 @@ private:
 	std::array<cocos2d::CCNode*, 3> m_tabNodes{};
 
 	cocos2d::CCLabelBMFont* m_renderScaleLabel = nullptr;
-	cocos2d::CCLabelBMFont* m_decoCullLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_shaderResLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_obsPacerLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_particleScaleLabel = nullptr;
