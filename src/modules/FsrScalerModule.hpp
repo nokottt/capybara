@@ -1,16 +1,23 @@
 #pragma once
 
+#include "core/ModuleRegistry.hpp"
 #include <Geode/Geode.hpp>
 
 namespace capybara {
 
-class GraphicsPipeline {
+class FsrScalerModule : public IOptimizationModule {
 public:
-	static GraphicsPipeline& get();
+	static FsrScalerModule& get();
+
+	char const* id() const override { return "fsr-scaler"; }
+	char const* displayName() const override { return "FSR Render Scaler & RCAS"; }
+	bool isActive() const override;
+
+	void onGLReady() override { ensureInitialized(); }
+	void onFrameBegin() override { beginScaledPass(); }
+	void onFrameEnd() override { endScaledPassAndPostProcess(); }
 
 	void ensureInitialized();
-
-	// FBO Render Resolution Scaling (FSR-style downscale + single-pass RCAS upscale)
 	void beginScaledPass();
 	void beginShaderLayerPass() { m_shaderLayerDepth++; }
 	void endShaderLayerPass();
@@ -25,7 +32,7 @@ public:
 	float maxAnisotropy() const { return m_maxAniso; }
 
 private:
-	GraphicsPipeline() = default;
+	FsrScalerModule() = default;
 	bool compileRcasProgram();
 	bool ensureScaleFbo(GLsizei w, GLsizei h);
 	void destroyScaleFbo();
@@ -39,12 +46,10 @@ private:
 	GLint m_uSharpnessLoc = -1;
 	GLint m_uTexelSizeLoc = -1;
 
-	// Desktop-only native-res RCAS copy texture (never used on Android tiled GPUs!)
 	GLuint m_copyTex = 0;
 	GLsizei m_copyW = 0;
 	GLsizei m_copyH = 0;
 
-	// Offscreen Render Scale FBO + Color Texture + Depth24/Stencil8 RBO
 	GLuint m_scaleFbo = 0;
 	GLuint m_scaleColorTex = 0;
 	GLuint m_scaleDepthStencilRbo = 0;
@@ -52,7 +57,6 @@ private:
 	GLsizei m_scaledH = 0;
 	bool m_scaleFboFailed = false;
 
-	// Per-frame cached state (avoids blocking glGetIntegerv queries during gameplay!)
 	bool m_scalePassActive = false;
 	bool m_postProcessedThisFrame = false;
 	int m_shaderLayerDepth = 0;

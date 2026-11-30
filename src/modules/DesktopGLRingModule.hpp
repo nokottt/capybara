@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/ModuleRegistry.hpp"
 #include <Geode/Geode.hpp>
 #include <array>
 #include <cstdint>
@@ -9,19 +10,26 @@ namespace capybara {
 
 enum class GLBackendMode {
 	Uninitialized,
-	PersistentRingGL44, // Windows GL 4.4 triple-buffered persistent mapped VRAM ring
-	StockGL             // Android GLES / older GL: untouched native path (zero driver stalls!)
+	PersistentRingGL44,
+	StockGL
 };
 
-class GLAccelerator {
+class DesktopGLRingModule : public IOptimizationModule {
 public:
-	static GLAccelerator& get();
+	static DesktopGLRingModule& get();
+
+	char const* id() const override { return "gl44-ring"; }
+	char const* displayName() const override { return "Windows GL 4.4 Persistent Ring"; }
+	bool isActive() const override { return isPersistentActive(); }
+
+	void onGLReady() override { ensureInitialized(); }
+	void onFrameBegin() override { beginFrame(); }
+	void onFrameEnd() override { endFrame(); }
 
 	void ensureInitialized();
 	void beginFrame();
 	void endFrame();
 
-	// Windows GL 4.4 Persistent Ring fast-paths (strict no-op returning false on Android)
 	bool tryDrawAtlas(cocos2d::CCTextureAtlas* atlas, unsigned int n, unsigned int start);
 	bool tryDrawParticleQuads(cocos2d::CCParticleSystemQuad* ps);
 
@@ -32,11 +40,11 @@ public:
 	std::string const& glVersion() const { return m_glVersion; }
 
 private:
-	GLAccelerator() = default;
+	DesktopGLRingModule() = default;
 	bool isDynamicAtlas(cocos2d::CCTextureAtlas* atlas);
 
 	static constexpr size_t RING_FRAMES = 3;
-	static constexpr size_t SLOT_BYTES = 16 * 1024 * 1024; // 16 MB per frame slot (48 MB total)
+	static constexpr size_t SLOT_BYTES = 16 * 1024 * 1024;
 	static constexpr size_t TOTAL_BYTES = RING_FRAMES * SLOT_BYTES;
 
 	GLBackendMode m_mode = GLBackendMode::Uninitialized;

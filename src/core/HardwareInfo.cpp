@@ -1,17 +1,11 @@
-#include "HardwareRouter.hpp"
-#include "SimdMath.hpp"
+#include "core/HardwareInfo.hpp"
+#include "core/SimdMath.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <fmt/format.h>
-#include <fstream>
 #include <thread>
 
-#ifdef GEODE_IS_ANDROID
-#include <sched.h>
-#include <unistd.h>
-#elif defined(GEODE_IS_WINDOWS)
+#ifdef GEODE_IS_WINDOWS
 #include <windows.h>
 #endif
 
@@ -27,25 +21,14 @@ std::string toLowerCopy(std::string const& s) {
 	}
 	return out;
 }
-
-#ifdef GEODE_IS_ANDROID
-int readSysfsKhzAsMhz(char const* path) {
-	std::ifstream f(path);
-	long khz = 0;
-	if (f.is_open() && (f >> khz) && khz > 0) {
-		return static_cast<int>(khz / 1000);
-	}
-	return 0;
-}
-#endif
 } // namespace
 
-HardwareRouter& HardwareRouter::get() {
-	static HardwareRouter instance;
+HardwareInfo& HardwareInfo::get() {
+	static HardwareInfo instance;
 	return instance;
 }
 
-const char* HardwareRouter::tierName() const {
+const char* HardwareInfo::tierName() const {
 	switch (m_tier) {
 		case HardwareTier::DesktopDiscrete:   return "Desktop GPU";
 		case HardwareTier::DesktopIntegrated: return "Desktop iGPU";
@@ -55,7 +38,7 @@ const char* HardwareRouter::tierName() const {
 	}
 }
 
-void HardwareRouter::detectGL() {
+void HardwareInfo::detectGL() {
 	if (m_detected) {
 		return;
 	}
@@ -63,24 +46,6 @@ void HardwareRouter::detectGL() {
 
 	unsigned int hw = std::thread::hardware_concurrency();
 	m_cpuThreads = (hw > 0) ? hw : 4u;
-
-#ifdef GEODE_IS_ANDROID
-	// Identify the highest-clocked prime core purely for thermal/throttling telemetry
-	long nCpus = sysconf(_SC_NPROCESSORS_CONF);
-	long bestMaxKhz = 0;
-	if (nCpus > 0 && nCpus <= 64) {
-		for (long i = 0; i < nCpus; ++i) {
-			char path[128];
-			std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", i);
-			std::ifstream f(path);
-			long khz = 0;
-			if (f.is_open() && (f >> khz) && khz >= bestMaxKhz) {
-				bestMaxKhz = khz;
-				m_primeCoreIndex = static_cast<int>(i);
-			}
-		}
-	}
-#endif
 
 	if (auto* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) {
 		m_gpuRenderer = r;
@@ -133,36 +98,6 @@ void HardwareRouter::detectGL() {
 		"[Capybara] Hardware: {} | GL {}.{} | {} threads | SIMD: {} | Tier: {}",
 		m_gpuRenderer, m_glMajor, m_glMinor, m_cpuThreads, SimdMath::simdName(), tierName()
 	);
-}
-
-CpuSample HardwareRouter::sampleCpuClock() const {
-	CpuSample s;
-#ifdef GEODE_IS_ANDROID
-	s.core = sched_getcpu();
-	if (s.core >= 0) {
-		char path[128];
-		std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", s.core);
-		s.curMhz = readSysfsKhzAsMhz(path);
-	}
-	if (m_primeCoreIndex >= 0) {
-		char path[128];
-		std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", m_primeCoreIndex);
-		s.primeMhz = readSysfsKhzAsMhz(path);
-	}
-#endif
-	return s;
-}
-
-std::string HardwareRouter::currentCpuStatus() const {
-#ifdef GEODE_IS_ANDROID
-	auto s = sampleCpuClock();
-	if (m_primeCoreIndex >= 0 && m_primeCoreIndex != s.core && s.primeMhz > 0) {
-		return fmt::format("Core #{} @ {}MHz (Prime #{} @ {}MHz)", s.core, s.curMhz, m_primeCoreIndex, s.primeMhz);
-	}
-	return fmt::format("Core #{} @ {}MHz", s.core, s.curMhz);
-#else
-	return fmt::format("{} CPU threads ({})", m_cpuThreads, SimdMath::simdName());
-#endif
 }
 
 } // namespace capybara

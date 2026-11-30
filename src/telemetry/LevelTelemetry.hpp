@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Profiler.hpp"
+#include "telemetry/DeviceMonitor.hpp"
+#include "telemetry/Profiler.hpp"
 
 #include <Geode/Geode.hpp>
 #include <array>
@@ -14,6 +15,7 @@ namespace capybara {
 struct TelemetryFrame {
 	double frameMs = 0.0;
 	double drawSceneMs = 0.0;
+	double threadCpuMs = 0.0;
 	double postProcessMs = 0.0;
 	double swapBuffersMs = 0.0;
 	double pacerMs = 0.0;
@@ -33,12 +35,20 @@ struct TelemetryFrame {
 	uint32_t culledParticles = 0;
 	uint32_t gpuRingUploads = 0;
 
-	// Native GD per-frame workload counters (sampled once per frame from PlayLayer)
+	// Native GD per-frame workload counters
 	int gdMovedCount = 0;
 	int gdAreaMovedCount = 0;
 	int gdActiveObjects = 0;
 	int gdSpawnCount = 0;
 	int gdParticleCount = 0;
+
+	// Phone state at the moment of this frame (from lock-free/background DeviceMonitor snapshot)
+	int cpuCore = -1;
+	int primeCapMhz = 0;
+	int primeCapPct = 100;
+	float cpuTempC = -1.0f;
+	float batTempC = -1.0f;
+	int thermalStatus = -1;
 
 	double totalMoveMs() const {
 		return phaseMs[static_cast<size_t>(UpdatePhase::MoveStepOther)] +
@@ -70,12 +80,11 @@ private:
 		uint32_t startSec = 0;
 		uint32_t frames = 0;
 		float maxPercent = 0.0f;
-		int cpuCore = -1;
-		int cpuMhz = 0;
-		int primeMhz = 0;
+		DeviceSnapshot hw{};
 		double sumFrameMs = 0.0;
 		double maxFrameMs = 0.0;
 		double sumDrawSceneMs = 0.0;
+		double sumThreadCpuMs = 0.0;
 		double sumGameUpdateMs = 0.0;
 		double sumMoveMs = 0.0;
 		double sumVisMs = 0.0;
@@ -99,6 +108,7 @@ private:
 	void writeReport(char const* status, bool appendCsv);
 	std::string buildSettingsSummary() const;
 	static std::string sanitizeFilename(std::string const& s);
+	static char const* phaseName(UpdatePhase p);
 
 	using Clock = std::chrono::steady_clock;
 
@@ -140,6 +150,7 @@ private:
 	// Sum & Peak timings
 	double m_sumFrameMs = 0.0, m_maxFrameMs = 0.0;
 	double m_sumDrawSceneMs = 0.0, m_maxDrawSceneMs = 0.0;
+	double m_sumThreadCpuMs = 0.0, m_maxThreadCpuMs = 0.0;
 	double m_sumPostMs = 0.0, m_maxPostMs = 0.0;
 	double m_sumSwapMs = 0.0, m_maxSwapMs = 0.0;
 	double m_sumPacerMs = 0.0, m_maxPacerMs = 0.0;
@@ -151,7 +162,7 @@ private:
 	double m_sumPartDrawMs = 0.0, m_maxPartDrawMs = 0.0;
 	double m_sumShadersMs = 0.0, m_maxShadersMs = 0.0;
 
-	// Counters
+	// Counters & Phone Hardware Session Extremes
 	uint64_t m_sumSubsteps = 0; uint32_t m_maxSubsteps = 0;
 	uint64_t m_sumDraws = 0; uint32_t m_maxDraws = 0;
 	uint64_t m_sumQuads = 0; uint32_t m_maxQuads = 0;
@@ -162,6 +173,18 @@ private:
 	uint64_t m_sumAreaMoved = 0; int m_maxAreaMoved = 0;
 	uint64_t m_sumActiveObjs = 0; int m_maxActiveObjs = 0;
 	uint64_t m_sumSpawns = 0; int m_maxSpawns = 0;
+
+	float m_peakCpuTempC = -1.0f;
+	float m_peakGpuTempC = -1.0f;
+	float m_peakSkinTempC = -1.0f;
+	float m_peakBatTempC = -1.0f;
+	int m_worstThermalStatus = -1;
+	int m_minPrimeCapPct = 100;
+	int m_minPrimeCapMhz = 0;
+	int m_primeHwMaxMhz = 0;
+	uint32_t m_peakRssMb = 0;
+	uint64_t m_totalNonVolCtxt = 0;
+	uint64_t m_lastTrackedHwSample = 0;
 
 	// 5-second timeline buckets & top 12 worst spikes
 	std::vector<TimeBucket> m_buckets;

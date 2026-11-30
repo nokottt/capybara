@@ -1,6 +1,6 @@
-#include "FramePacer.hpp"
-#include "Benchmark.hpp"
-#include "Config.hpp"
+#include "modules/FramePacerModule.hpp"
+#include "core/Config.hpp"
+#include "telemetry/Benchmark.hpp"
 
 #include <thread>
 
@@ -30,19 +30,26 @@ PFN_timeEndPeriod g_timeEndPeriod = nullptr;
 #endif
 } // namespace
 
-FramePacer& FramePacer::get() {
-	static FramePacer instance;
+FramePacerModule& FramePacerModule::get() {
+	static FramePacerModule instance;
 	return instance;
 }
 
-FramePacer::~FramePacer() {
+FramePacerModule::~FramePacerModule() {
 	shutdown();
 }
 
-void FramePacer::init() {
-	if (m_initialized) {
-		return;
-	}
+bool FramePacerModule::isActive() const {
+	int fps = Settings::effectivePacerFps();
+#ifdef GEODE_IS_ANDROID
+	return fps > 0 && fps < 120;
+#else
+	return fps > 0 || Settings::useBgDynamicFps();
+#endif
+}
+
+void FramePacerModule::init() {
+	if (m_initialized) return;
 	m_initialized = true;
 
 #ifdef GEODE_IS_WINDOWS
@@ -57,7 +64,7 @@ void FramePacer::init() {
 #endif
 }
 
-void FramePacer::shutdown() {
+void FramePacerModule::shutdown() {
 #ifdef GEODE_IS_WINDOWS
 	if (m_timerRaised && g_timeEndPeriod) {
 		g_timeEndPeriod(1);
@@ -66,12 +73,9 @@ void FramePacer::shutdown() {
 #endif
 }
 
-bool FramePacer::isGameWindowFocused() {
+bool FramePacerModule::isGameWindowFocused() {
 #ifdef GEODE_IS_WINDOWS
-	// Check focus every 15 frames to avoid Win32 syscall overhead
-	if ((++m_focusCheckCounter % 15u) != 0u) {
-		return m_cachedFocused;
-	}
+	if ((++m_focusCheckCounter % 15u) != 0u) return m_cachedFocused;
 	HWND fg = GetForegroundWindow();
 	if (!fg) {
 		m_cachedFocused = false;
@@ -86,27 +90,21 @@ bool FramePacer::isGameWindowFocused() {
 #endif
 }
 
-void FramePacer::paceFrame() {
-	if (!m_initialized) {
-		init();
-	}
+void FramePacerModule::paceFrame() {
+	if (!m_initialized) init();
 
-	auto now = std::chrono::steady_clock::now();
+	auto now = Clock::now();
 	if (!m_hasLastFrame) {
 		m_hasLastFrame = true;
 		m_lastFrameEnd = now;
 		return;
 	}
 
-	// Never throttle during active A/B or real-level benchmarks!
 	const bool benchmarking = BenchmarkManager::get().isBusy();
 
 	int targetFps = Settings::effectivePacerFps();
 #ifdef GEODE_IS_ANDROID
-	// On Android (typically 60/90/120Hz VSync), pacing above 115 FPS sleeps right before VSync and causes missed frames!
-	if (targetFps >= 120) {
-		targetFps = 0;
-	}
+	if (targetFps >= 120) targetFps = 0;
 #endif
 	m_bgThrottled = false;
 
@@ -126,17 +124,15 @@ void FramePacer::paceFrame() {
 	if (now < targetTime) {
 		auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(targetTime - now).count();
 #ifdef GEODE_IS_ANDROID
-		// On mobile, use pure sleep without busy spin-wait to prevent CPU overheating & thermal throttling!
 		if (remaining > 500) {
 			std::this_thread::sleep_for(std::chrono::microseconds(remaining - 200));
 		}
-		m_lastFrameEnd = std::chrono::steady_clock::now();
+		m_lastFrameEnd = Clock::now();
 #else
-		// On desktop, coarse sleep + short spin-wait gives ±0.05ms rock-solid OBS frame pacing!
 		if (remaining > 1800) {
 			std::this_thread::sleep_for(std::chrono::microseconds(remaining - 1500));
 		}
-		while (std::chrono::steady_clock::now() < targetTime) {
+		while (Clock::now() < targetTime) {
 			CAPYBARA_SPIN_PAUSE();
 		}
 		m_lastFrameEnd = targetTime;

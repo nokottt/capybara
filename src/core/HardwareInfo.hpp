@@ -14,22 +14,12 @@ enum class HardwareTier {
 	MobileLegacy
 };
 
-struct CpuSample {
-	int core = -1;
-	int curMhz = 0;
-	int primeMhz = 0;
-};
-
-class HardwareRouter {
+class HardwareInfo {
 public:
-	static HardwareRouter& get();
+	static HardwareInfo& get();
 
 	// Call once from an active OpenGL context
 	void detectGL();
-
-	// Lightweight diagnostic sample (call once per 5s bucket or report, never per frame)
-	CpuSample sampleCpuClock() const;
-	std::string currentCpuStatus() const;
 
 	HardwareTier tier() const { return m_tier; }
 	const char* tierName() const;
@@ -45,13 +35,12 @@ public:
 	std::string const& glVersion() const { return m_glVersion; }
 
 private:
-	HardwareRouter() = default;
+	HardwareInfo() = default;
 
 	bool m_detected = false;
 	HardwareTier m_tier = HardwareTier::Unknown;
 
 	uint32_t m_cpuThreads = 1;
-	int m_primeCoreIndex = -1;
 	bool m_hasGL44Persistent = false;
 	bool m_isDiscreteGpu = false;
 	int m_glMajor = 2;

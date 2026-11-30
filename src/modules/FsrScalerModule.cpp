@@ -1,8 +1,11 @@
-#include "GraphicsPipeline.hpp"
-#include "Benchmark.hpp"
-#include "Config.hpp"
-#include "HardwareRouter.hpp"
+#include "modules/FsrScalerModule.hpp"
+#include "core/Config.hpp"
+#include "core/HardwareInfo.hpp"
+#include "telemetry/Benchmark.hpp"
+#include "telemetry/Profiler.hpp"
 
+#include <Geode/modify/CCEGLView.hpp>
+#include <Geode/modify/CCEGLViewProtocol.hpp>
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -149,12 +152,16 @@ GLuint compileShader(GLenum type, const char* src) {
 }
 } // namespace
 
-GraphicsPipeline& GraphicsPipeline::get() {
-	static GraphicsPipeline instance;
+FsrScalerModule& FsrScalerModule::get() {
+	static FsrScalerModule instance;
 	return instance;
 }
 
-bool GraphicsPipeline::compileRcasProgram() {
+bool FsrScalerModule::isActive() const {
+	return Settings::effectiveRenderScale() < 100;
+}
+
+bool FsrScalerModule::compileRcasProgram() {
 	GLuint vs = compileShader(GL_VERTEX_SHADER, kRcasVert);
 	if (!vs) return false;
 	GLuint fs = compileShader(GL_FRAGMENT_SHADER, kRcasFrag);
@@ -190,7 +197,7 @@ bool GraphicsPipeline::compileRcasProgram() {
 	return true;
 }
 
-void GraphicsPipeline::destroyScaleFbo() {
+void FsrScalerModule::destroyScaleFbo() {
 	if (m_scaleFbo) {
 		glDeleteFramebuffers(1, &m_scaleFbo);
 		m_scaleFbo = 0;
@@ -207,13 +214,9 @@ void GraphicsPipeline::destroyScaleFbo() {
 	m_scaledH = 0;
 }
 
-bool GraphicsPipeline::ensureScaleFbo(GLsizei w, GLsizei h) {
-	if (m_scaleFboFailed) {
-		return false;
-	}
-	if (m_scaleFbo != 0 && m_scaledW == w && m_scaledH == h) {
-		return true;
-	}
+bool FsrScalerModule::ensureScaleFbo(GLsizei w, GLsizei h) {
+	if (m_scaleFboFailed) return false;
+	if (m_scaleFbo != 0 && m_scaledW == w && m_scaledH == h) return true;
 
 	destroyScaleFbo();
 	while (glGetError() != GL_NO_ERROR) {}
@@ -257,13 +260,11 @@ bool GraphicsPipeline::ensureScaleFbo(GLsizei w, GLsizei h) {
 	return true;
 }
 
-void GraphicsPipeline::ensureInitialized() {
-	if (m_initialized) {
-		return;
-	}
+void FsrScalerModule::ensureInitialized() {
+	if (m_initialized) return;
 	m_initialized = true;
 
-	HardwareRouter::get().detectGL();
+	HardwareInfo::get().detectGL();
 
 	while (glGetError() != GL_NO_ERROR) {}
 	GLfloat maxA = 1.0f;
@@ -276,64 +277,48 @@ void GraphicsPipeline::ensureInitialized() {
 #ifdef GEODE_IS_ANDROID
 	fnInvalidateFramebuffer = reinterpret_cast<PFN_glInvalidateFramebuffer>(eglGetProcAddress("glInvalidateFramebuffer"));
 #endif
-	if (HardwareRouter::get().glMajor() >= 3) {
+	if (HardwareInfo::get().glMajor() >= 3) {
 		m_rcasReady = compileRcasProgram();
 		if (m_rcasReady) {
-			log::info("[Capybara] FSR Render Scaler & RCAS ready (max anisotropy: {:.0f}x).", m_maxAniso);
+			log::info("[Capybara] FsrScalerModule ready (max anisotropy: {:.0f}x).", m_maxAniso);
 		}
 	}
 #endif
 }
 
-void GraphicsPipeline::applyAnisotropy(GLuint textureId) {
-	if (textureId == 0) {
-		return;
-	}
+void FsrScalerModule::applyAnisotropy(GLuint textureId) {
+	if (textureId == 0) return;
 	ensureInitialized();
-	if (m_maxAniso <= 1.0f) {
-		return;
-	}
+	if (m_maxAniso <= 1.0f) return;
 
 	int setting = Settings::anisotropyLevel.load(std::memory_order_relaxed);
 	if (setting != g_lastAnisoSetting) {
 		g_anisoApplied.clear();
 		g_lastAnisoSetting = setting;
 	}
-	if (g_anisoApplied.contains(textureId)) {
-		return;
-	}
+	if (g_anisoApplied.contains(textureId)) return;
 	g_anisoApplied.insert(textureId);
 
 	float target = (setting <= 1) ? 1.0f : std::min(static_cast<float>(setting), m_maxAniso);
 	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, target);
 }
 
-void GraphicsPipeline::beginScaledPass() {
+void FsrScalerModule::beginScaledPass() {
 	m_scalePassActive = false;
 	m_postProcessedThisFrame = false;
 	m_shaderLayerDepth = 0;
 
 	int scalePct = Settings::effectiveRenderScale();
-	if (scalePct >= 100) {
-		return;
-	}
-	// Apply render scale only inside PlayLayer or stress benchmark (menus stay 100% native!)
-	if (PlayLayer::get() == nullptr && !BenchmarkManager::get().isBusy()) {
-		return;
-	}
+	if (scalePct >= 100) return;
+	if (PlayLayer::get() == nullptr && !BenchmarkManager::get().isBusy()) return;
 
 	ensureInitialized();
-	if (!m_rcasReady || m_rcasProgram == 0) {
-		return;
-	}
+	if (!m_rcasReady || m_rcasProgram == 0) return;
 
 	auto* dir = CCDirector::sharedDirector();
 	auto* glView = dir ? dir->getOpenGLView() : nullptr;
-	if (!dir || !glView) {
-		return;
-	}
+	if (!dir || !glView) return;
 
-	// Read canonical viewport from Cocos2d-x without extra glGetIntegerv(GL_VIEWPORT) stalls
 	auto const& vpRect = glView->getViewPortRect();
 	m_fullViewport[0] = static_cast<GLint>(std::lround(vpRect.origin.x));
 	m_fullViewport[1] = static_cast<GLint>(std::lround(vpRect.origin.y));
@@ -345,16 +330,12 @@ void GraphicsPipeline::beginScaledPass() {
 		m_fullViewport[1] = 0;
 		m_fullViewport[2] = static_cast<GLint>(std::lround(frameSz.width));
 		m_fullViewport[3] = static_cast<GLint>(std::lround(frameSz.height));
-		if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) {
-			return;
-		}
+		if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) return;
 	}
 
 	GLsizei targetW = std::max<GLsizei>(320, (m_fullViewport[2] * scalePct) / 100);
 	GLsizei targetH = std::max<GLsizei>(180, (m_fullViewport[3] * scalePct) / 100);
-	if (!ensureScaleFbo(targetW, targetH)) {
-		return;
-	}
+	if (!ensureScaleFbo(targetW, targetH)) return;
 
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
 
@@ -367,20 +348,16 @@ void GraphicsPipeline::beginScaledPass() {
 	m_scalePassActive = true;
 }
 
-void GraphicsPipeline::endShaderLayerPass() {
-	if (m_shaderLayerDepth > 0) {
-		m_shaderLayerDepth--;
-	}
+void FsrScalerModule::endShaderLayerPass() {
+	if (m_shaderLayerDepth > 0) m_shaderLayerDepth--;
 	if (m_scalePassActive && m_shaderLayerDepth == 0 && m_scaleFbo != 0) {
 		glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
 		glViewport(0, 0, m_scaledW, m_scaledH);
 	}
 }
 
-bool GraphicsPipeline::applyScaledViewportInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
-	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) {
-		return false;
-	}
+bool FsrScalerModule::applyScaledViewportInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
+	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) return false;
 	auto const& vpRect = view->getViewPortRect();
 	const float px = x * view->getScaleX() + vpRect.origin.x;
 	const float py = y * view->getScaleY() + vpRect.origin.y;
@@ -395,10 +372,8 @@ bool GraphicsPipeline::applyScaledViewportInPoints(CCEGLViewProtocol* view, floa
 	return true;
 }
 
-bool GraphicsPipeline::applyScaledScissorInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
-	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) {
-		return false;
-	}
+bool FsrScalerModule::applyScaledScissorInPoints(CCEGLViewProtocol* view, float x, float y, float w, float h) {
+	if (!m_scalePassActive || m_shaderLayerDepth > 0 || m_scaleFbo == 0 || !view) return false;
 	auto const& vpRect = view->getViewPortRect();
 	const float px = x * view->getScaleX() + vpRect.origin.x;
 	const float py = y * view->getScaleY() + vpRect.origin.y;
@@ -413,20 +388,16 @@ bool GraphicsPipeline::applyScaledScissorInPoints(CCEGLViewProtocol* view, float
 	return true;
 }
 
-void GraphicsPipeline::endScaledPassAndPostProcess() {
-	if (m_postProcessedThisFrame) {
-		return;
-	}
+void FsrScalerModule::endScaledPassAndPostProcess() {
+	if (m_postProcessedThisFrame) return;
 	m_postProcessedThisFrame = true;
 
 	int sharpPct = Settings::effectiveRcasSharpening();
 
-	// Case 1: Active FSR Render Scale FBO pass -> single-pass upscale + optional RCAS into backbuffer
 	if (m_scalePassActive) {
 		m_scalePassActive = false;
 
 #ifdef GEODE_IS_ANDROID
-		// Adreno/Mali TBDR optimization: discard Depth/Stencil from GMEM so GPU does not resolve to DDR
 		if (fnInvalidateFramebuffer) {
 			const GLenum dsAttach = GL_DEPTH_STENCIL_ATTACHMENT;
 			fnInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &dsAttach);
@@ -467,23 +438,15 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 	}
 
 #ifndef GEODE_IS_ANDROID
-	// Case 2 (Desktop only): Native 100% resolution RCAS sharpening
-	// Explicitly disabled on Android because glCopyTexSubImage2D forces a full GMEM->DDR resolve on tiled GPUs!
-	if (sharpPct <= 0) {
-		return;
-	}
+	if (sharpPct <= 0) return;
 	ensureInitialized();
-	if (!m_rcasReady || m_rcasProgram == 0 || m_copyTex == 0) {
-		return;
-	}
+	if (!m_rcasReady || m_rcasProgram == 0 || m_copyTex == 0) return;
 
 	GLint vp[4] = { 0, 0, 0, 0 };
 	glGetIntegerv(GL_VIEWPORT, vp);
 	GLsizei w = vp[2];
 	GLsizei h = vp[3];
-	if (w <= 0 || h <= 0) {
-		return;
-	}
+	if (w <= 0 || h <= 0) return;
 
 	GLint prevProg = 0;
 	GLint prevActiveTex = 0;
@@ -531,3 +494,51 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 }
 
 } // namespace capybara
+
+// Self-contained CCEGLView / CCEGLViewProtocol hooks owned by FsrScalerModule
+class $modify(CapybaraFsrEGLView, CCEGLView) {
+	void swapBuffers() {
+		{
+			capybara::ScopedTimer tPost(&capybara::Profiler::addPostProcess);
+			capybara::FsrScalerModule::get().endScaledPassAndPostProcess();
+		}
+		{
+			capybara::ScopedTimer tSwap(&capybara::Profiler::addSwapBuffers);
+			CCEGLView::swapBuffers();
+		}
+	}
+
+#ifdef GEODE_IS_WINDOWS
+	void setViewPortInPoints(float x, float y, float w, float h) {
+		if (capybara::FsrScalerModule::get().applyScaledViewportInPoints(this, x, y, w, h)) {
+			return;
+		}
+		CCEGLView::setViewPortInPoints(x, y, w, h);
+	}
+
+	void setScissorInPoints(float x, float y, float w, float h) {
+		if (capybara::FsrScalerModule::get().applyScaledScissorInPoints(this, x, y, w, h)) {
+			return;
+		}
+		CCEGLView::setScissorInPoints(x, y, w, h);
+	}
+#endif
+};
+
+#ifdef GEODE_IS_ANDROID
+class $modify(CapybaraFsrEGLViewProtocol, CCEGLViewProtocol) {
+	void setViewPortInPoints(float x, float y, float w, float h) {
+		if (capybara::FsrScalerModule::get().applyScaledViewportInPoints(this, x, y, w, h)) {
+			return;
+		}
+		CCEGLViewProtocol::setViewPortInPoints(x, y, w, h);
+	}
+
+	void setScissorInPoints(float x, float y, float w, float h) {
+		if (capybara::FsrScalerModule::get().applyScaledScissorInPoints(this, x, y, w, h)) {
+			return;
+		}
+		CCEGLViewProtocol::setScissorInPoints(x, y, w, h);
+	}
+};
+#endif

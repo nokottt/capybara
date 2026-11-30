@@ -1,4 +1,4 @@
-#include "SimdMath.hpp"
+#include "core/SimdMath.hpp"
 
 #include <cstring>
 

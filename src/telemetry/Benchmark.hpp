@@ -42,26 +42,19 @@ class BenchmarkManager {
 public:
 	static BenchmarkManager& get();
 
-	// Launch built-in A/B stress scene (Stock vs Capybara)
 	void startStressBenchmark();
-
-	// Start/stop 15-second real-level benchmark inside PlayLayer (F10)
 	void toggleLevelBenchmark();
 	bool isLevelBenchActive() const { return m_levelBenchActive; }
 	bool isBusy() const;
 	double levelBenchRemainingSec() const;
 
-	// Called once per frame from Profiler::beginFrame
 	void recordFrameSample(FrameSample const& sample);
-
-	// Called when PlayLayer quits mid-benchmark
 	void abortLevelBenchmark();
 
 	std::string const& lastReportShort() const { return m_lastReportShort; }
 	std::string const& lastReportFull() const { return m_lastReportFull; }
 	void copyLastReportToClipboard();
 
-	// Helper used by stress scene
 	static BenchSummary summarize(std::string const& label, std::vector<FrameSample> const& samples);
 	void publishReport(std::string const& shortSummary, std::string const& fullReport, bool showAlert);
 
@@ -78,7 +71,7 @@ private:
 	int m_levelObjects = 0;
 	std::vector<FrameSample> m_levelSamples;
 
-	std::string m_lastReportShort = "Тест еще не запускался.\nНажми «Стресс-тест (ДО / ПОСЛЕ)» выше!";
+	std::string m_lastReportShort = "Отчетов пока нет.\nНажми «Тест уровня» или «Стресс-тест»!";
 	std::string m_lastReportFull;
 };
 

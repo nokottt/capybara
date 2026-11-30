@@ -6,9 +6,9 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v1.0.0",
+	"version": "v1.1.0",
 	"developer": "nokottt",
-	"description": "Clean universal Win64 + Android64 performance optimizer, FSR Render Scaler, 2.2 ShaderLayer fix, and X-Ray frame profiler for Geometry Dash.",
+	"description": "Modular universal Win64 + Android64 performance optimizer, FSR Render Scaler, 2.2 ShaderLayer fix, and deep CPU/Thermal/GPU X-Ray diagnostics for Geometry Dash.",
 	"resources": {
 		"files": [
 			"resources/capybara_icon.png",

@@ -35,6 +35,7 @@ constexpr size_t kUpdatePhaseCount = static_cast<size_t>(UpdatePhase::Count);
 struct FrameMetrics {
 	double frameMs = 0.0;
 	double drawSceneMs = 0.0;
+	double threadCpuMs = 0.0;     // Exact main-thread CPU execution time (WallMs - CpuMs = OS preemption / GPU sync!)
 	double postProcessMs = 0.0;
 	double swapBuffersMs = 0.0;
 	double pacerMs = 0.0;
@@ -82,6 +83,7 @@ public:
 	void incCommandSubstep() { m_cur.commandSubsteps++; }
 
 	void addDrawScene(double ms) { m_cur.drawSceneMs += ms; }
+	void addThreadCpu(double ms) { m_cur.threadCpuMs += ms; }
 	void addPostProcess(double ms) { m_cur.postProcessMs += ms; }
 	void addSwapBuffers(double ms) { m_cur.swapBuffersMs += ms; }
 	void addPacer(double ms) { m_cur.pacerMs += ms; }

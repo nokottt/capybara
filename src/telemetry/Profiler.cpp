@@ -1,9 +1,9 @@
-#include "Profiler.hpp"
-#include "Benchmark.hpp"
-#include "Config.hpp"
-#include "GLAccelerator.hpp"
-#include "HardwareRouter.hpp"
-#include "LevelTelemetry.hpp"
+#include "telemetry/Profiler.hpp"
+#include "core/Config.hpp"
+#include "core/HardwareInfo.hpp"
+#include "telemetry/Benchmark.hpp"
+#include "telemetry/DeviceMonitor.hpp"
+#include "telemetry/LevelTelemetry.hpp"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -41,7 +41,6 @@ void Profiler::endGameUpdateRoot(Clock::time_point rootStart) {
 }
 
 bool Profiler::pushUpdatePhase(UpdatePhase phase) {
-	// Only attribute sub-phases when running inside GJBaseGameLayer::update()
 	if (m_phaseDepth == 0 || m_phaseDepth >= MAX_PHASE_DEPTH) {
 		return false;
 	}
@@ -88,6 +87,7 @@ void Profiler::beginFrame() {
 	};
 
 	lerp(m_smooth.frameMs, m_cur.frameMs);
+	lerp(m_smooth.threadCpuMs, m_cur.threadCpuMs);
 	lerp(m_smooth.gameUpdateMs, m_cur.gameUpdateMs);
 	for (size_t i = 0; i < kUpdatePhaseCount; ++i) {
 		lerp(m_smooth.phaseMs[i], m_cur.phaseMs[i]);
@@ -123,6 +123,7 @@ void Profiler::beginFrame() {
 			TelemetryFrame tf{};
 			tf.frameMs = m_cur.frameMs;
 			tf.drawSceneMs = netDrawScene;
+			tf.threadCpuMs = m_cur.threadCpuMs;
 			tf.postProcessMs = m_cur.postProcessMs;
 			tf.swapBuffersMs = m_cur.swapBuffersMs;
 			tf.pacerMs = m_cur.pacerMs;
@@ -172,15 +173,15 @@ void Profiler::attachOverlay(CCNode* parent) {
 
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-	m_overlayBg = CCLayerColor::create(ccc4(10, 14, 22, 185), 232.f, 166.f);
+	m_overlayBg = CCLayerColor::create(ccc4(10, 14, 22, 190), 240.f, 180.f);
 	m_overlayBg->setID("capybara-profiler-overlay"_spr);
 	m_overlayBg->setZOrder(99999);
-	m_overlayBg->setPosition({ 6.f, winSize.height - 172.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 186.f });
 	m_overlayBg->setVisible(Settings::profilerOverlay.load(std::memory_order_relaxed));
 
-	m_overlayLabel = CCLabelBMFont::create("Capybara v1.0.0", "chatFont.fnt");
+	m_overlayLabel = CCLabelBMFont::create("Capybara v1.1.0", "chatFont.fnt");
 	m_overlayLabel->setAnchorPoint({ 0.f, 1.f });
-	m_overlayLabel->setPosition({ 6.f, 162.f });
+	m_overlayLabel->setPosition({ 6.f, 176.f });
 	m_overlayLabel->setScale(0.45f);
 	m_overlayBg->addChild(m_overlayLabel);
 
@@ -216,7 +217,7 @@ void Profiler::redrawFrametimeGraph() {
 	}
 	m_graphNode->clear();
 
-	constexpr float graphW = 218.f;
+	constexpr float graphW = 226.f;
 	constexpr float graphH = 26.f;
 	constexpr float maxMs = 33.33f;
 
@@ -230,7 +231,7 @@ void Profiler::redrawFrametimeGraph() {
 		return;
 	}
 
-	constexpr size_t kBars = 72;
+	constexpr size_t kBars = 74;
 	const size_t count = std::min(m_historyCount, kBars);
 	const float barStep = graphW / static_cast<float>(kBars);
 
@@ -272,7 +273,7 @@ void Profiler::updateOverlayText() {
 		}
 	}
 
-	const char* tier = HardwareRouter::get().tierName();
+	const char* tier = HardwareInfo::get().tierName();
 	const bool compact = Settings::profilerCompact.load(std::memory_order_relaxed);
 	const bool benching = BenchmarkManager::get().isLevelBenchActive();
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
@@ -280,29 +281,31 @@ void Profiler::updateOverlayText() {
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
 		: (Settings::isStockBypass()
-			? fmt::format("Capybara v1.0 [STOCK] | LOG")
-			: fmt::format("Capybara v1.0 | {}", tier));
+			? fmt::format("Capybara v1.1 [STOCK] | LOG")
+			: fmt::format("Capybara v1.1 | {}", tier));
 
 	if (compact) {
-		m_overlayBg->setContentSize({ 206.f, 38.f });
-		m_overlayBg->setPosition({ 6.f, winSize.height - 44.f });
-		m_overlayLabel->setPosition({ 6.f, 34.f });
+		m_overlayBg->setContentSize({ 220.f, 48.f });
+		m_overlayBg->setPosition({ 6.f, winSize.height - 54.f });
+		m_overlayLabel->setPosition({ 6.f, 44.f });
 		if (m_graphNode) {
 			m_graphNode->setVisible(false);
 		}
 
 		std::string text = fmt::format(
 			"{}\n"
-			"FPS: {:.0f} (1%: {:.0f}) | Draws: {}",
-			header, fps, onePercentLow, m_smooth.drawCalls
+			"FPS: {:.0f} (1%: {:.0f}) | Draws: {}\n"
+			"{}",
+			header, fps, onePercentLow, m_smooth.drawCalls,
+			DeviceMonitor::get().formatCompactHudLine()
 		);
 		m_overlayLabel->setString(text.c_str());
 		return;
 	}
 
-	m_overlayBg->setContentSize({ 234.f, 166.f });
-	m_overlayBg->setPosition({ 6.f, winSize.height - 172.f });
-	m_overlayLabel->setPosition({ 6.f, 162.f });
+	m_overlayBg->setContentSize({ 240.f, 180.f });
+	m_overlayBg->setPosition({ 6.f, winSize.height - 186.f });
+	m_overlayLabel->setPosition({ 6.f, 176.f });
 	if (m_graphNode) {
 		m_graphNode->setVisible(true);
 		redrawFrametimeGraph();
@@ -315,7 +318,8 @@ void Profiler::updateOverlayText() {
 
 	std::string text = fmt::format(
 		"{}\n"
-		"FPS: {:.0f} (1%: {:.0f}) | {:.2f}ms\n"
+		"FPS: {:.0f} (1%: {:.0f}) | {:.2f}ms (CPU {:.2f})\n"
+		"{}\n"
 		"Draws: {} | Quads: {} | Sub: {}\n"
 		"Upd: {:.2f}ms | Move: {:.2f}ms\n"
 		"Vis: {:.2f}ms | Area: {:.2f}ms\n"
@@ -323,7 +327,8 @@ void Profiler::updateOverlayText() {
 		"Batch: {:.2f}ms | Shdr: {:.2f}ms\n"
 		"Part: {:.2f}/{:.2f}ms | FSR: {}%",
 		header,
-		fps, onePercentLow, avgMs,
+		fps, onePercentLow, avgMs, m_smooth.threadCpuMs,
+		DeviceMonitor::get().formatCompactHudLine(),
 		m_smooth.drawCalls, m_smooth.quadsDrawn, m_smooth.commandSubsteps,
 		m_smooth.gameUpdateMs, m_smooth.totalMoveMs(),
 		ph(UpdatePhase::Visibility), ph(UpdatePhase::AreaActions),

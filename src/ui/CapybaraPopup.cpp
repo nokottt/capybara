@@ -1,11 +1,13 @@
-#include "CapybaraPopup.hpp"
-#include "Benchmark.hpp"
-#include "Config.hpp"
-#include "GLAccelerator.hpp"
-#include "GraphicsPipeline.hpp"
-#include "HardwareRouter.hpp"
-#include "Profiler.hpp"
-#include "SimdMath.hpp"
+#include "ui/CapybaraPopup.hpp"
+#include "core/Config.hpp"
+#include "core/HardwareInfo.hpp"
+#include "core/ModuleRegistry.hpp"
+#include "core/SimdMath.hpp"
+#include "modules/DesktopGLRingModule.hpp"
+#include "modules/FsrScalerModule.hpp"
+#include "telemetry/Benchmark.hpp"
+#include "telemetry/DeviceMonitor.hpp"
+#include "telemetry/Profiler.hpp"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -141,9 +143,8 @@ bool CapybaraPopup::init(int initialTab) {
 	}
 
 	s_active = this;
-	HardwareRouter::get().detectGL();
-	GLAccelerator::get().ensureInitialized();
-	GraphicsPipeline::get().ensureInitialized();
+	HardwareInfo::get().detectGL();
+	ModuleRegistry::get().dispatchGLReady();
 	SimdMath::detect();
 
 	auto* titleLbl = createRuLabel("Capybara — Оптимизация FPS", 16.5f, 380.f);
@@ -152,9 +153,9 @@ bool CapybaraPopup::init(int initialTab) {
 	m_mainLayer->addChild(titleLbl);
 
 #ifdef GEODE_IS_ANDROID
-	auto* subtitle = createRuLabel("Чистая база + X-Ray профайлер · Android64", 9.5f, 430.f);
+	auto* subtitle = createRuLabel("Модульная база + X-Ray диагностика телефона · Android64", 9.5f, 430.f);
 #else
-	auto* subtitle = createRuLabel("Чистая база + X-Ray профайлер · [F8 График | F9 Меню | F10 Тест]", 9.2f, 430.f);
+	auto* subtitle = createRuLabel("Модульная база + X-Ray профайлер · [F8 График | F9 Меню | F10 Тест]", 9.2f, 430.f);
 #endif
 	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 42.f });
 	subtitle->setColor({ 175, 228, 255 });
@@ -184,14 +185,14 @@ bool CapybaraPopup::init(int initialTab) {
 	statusPanel->setOpacity(135);
 	m_mainLayer->addChild(statusPanel);
 
-	auto& hw = HardwareRouter::get();
+	auto& hw = HardwareInfo::get();
 	std::string gpu = hw.gpuRenderer();
-	if (gpu.size() > 26) {
-		gpu = gpu.substr(0, 26) + "...";
+	if (gpu.size() > 24) {
+		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} · v1.0.0",
-		gpu, hw.tierName(), GLAccelerator::get().backendName()
+		"{} · {} · {} · v1.1.0",
+		gpu, hw.tierName(), DesktopGLRingModule::get().backendName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
 	statusLbl->setPosition({ m_size.width * 0.5f, 27.f });

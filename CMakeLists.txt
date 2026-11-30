@@ -8,7 +8,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(Capybara VERSION 1.0.0)
+project(Capybara VERSION 1.1.0)
 
 if (WIN32)
     add_compile_definitions(_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
@@ -17,9 +17,10 @@ endif()
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 if (WIN32)
-    target_link_libraries(${PROJECT_NAME} opengl32)
+    target_link_libraries(${PROJECT_NAME} opengl32 psapi)
 elseif (ANDROID)
     target_link_libraries(${PROJECT_NAME} EGL GLESv2)
 endif()
