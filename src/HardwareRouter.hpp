@@ -25,7 +25,12 @@ public:
 	// or raises thread priority on Windows. Safe to re-call on PlayLayer entry.
 	void pinMainThreadToBigCores();
 
-	// Diagnostic helper for LevelTelemetry: e.g. "Core #7 @ 2803MHz (BIG mask: 3,4,5,6,7)"
+	// Android 12+ ADPF (APerformanceHintSession): reports actual CPU work duration every frame
+	// so Qualcomm/Android PowerHAL immediately boosts CPU frequency (2.8-3.0 GHz instead of 1.59 GHz)!
+	void ensureAdpfSession();
+	void reportAdpfFrameWork(int64_t actualWorkNanos);
+
+	// Diagnostic helper for LevelTelemetry: e.g. "Core #7 @ 2803MHz (Pin: ON [3,4,5,6,7], ADPF: ON)"
 	std::string currentCpuStatus() const;
 
 	// Applies recommended defaults for the detected hardware tier
@@ -67,6 +72,10 @@ private:
 	std::string m_glVersion = "OpenGL";
 	std::string m_bigCoresDesc = "auto";
 	bool m_bigCoresPinned = false;
+	bool m_adpfInitialized = false;
+	bool m_adpfActive = false;
+	void* m_adpfSession = nullptr;
+	int64_t m_adpfLastBoostNs = 0;
 };
 
 } // namespace capybara

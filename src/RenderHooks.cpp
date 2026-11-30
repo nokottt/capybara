@@ -17,6 +17,7 @@
 #include <Geode/modify/ShaderLayer.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 #include "Benchmark.hpp"
 #include "CapybaraPopup.hpp"
@@ -40,7 +41,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.9.2 Universal BIG-Core Affinity & Anti-SlowMo initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.9.5 Universal ADPF + 60Hz SmartVis + Safe DecoCull initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -269,9 +270,16 @@ class $modify(CapybaraDirector, CCDirector) {
 		GpuInstancer::get().beginFrame();
 		GraphicsPipeline::get().beginScaledPass();
 
+		auto sceneStart = Profiler::Clock::now();
 		{
 			ScopedTimer tScene(&Profiler::addDrawScene);
 			CCDirector::drawScene();
+		}
+		if (PlayLayer::get() != nullptr) {
+			auto workNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+				Profiler::Clock::now() - sceneStart
+			).count();
+			HardwareRouter::get().reportAdpfFrameWork(workNs);
 		}
 
 		// Safety net if swapBuffers was skipped on a frame
@@ -420,11 +428,19 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 	struct Fields {
 		bool forcedNativeLdm = false;
 		bool origLdmToggled = false;
+		uint32_t staticDecoCounter = 0;
+		float visAccumDt = 0.0f;
+		int visGraceFrames = 24;
+		float lastVisCamX = -99999.0f;
+		float lastVisCamY = -99999.0f;
 	};
 
 	bool init(GJGameLevel* level, bool dontCreateObjects) {
 		LevelTelemetry::get().resetLoadCounters();
 		m_fields->forcedNativeLdm = false;
+		m_fields->staticDecoCounter = 0;
+		m_fields->visAccumDt = 0.0f;
+		m_fields->visGraceFrames = 24;
 		if (level && Settings::useTurboForceLdm()) {
 			m_fields->origLdmToggled = level->m_lowDetailModeToggled;
 			if (!level->m_lowDetailModeToggled) {
@@ -437,8 +453,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 
 	void addObject(GameObject* obj) {
 		if (obj) {
-			// Optional Turbo CPU: Force LDM skips ONLY pure High-Detail visual decoration at load!
-			// NEVER touches triggers, hazards, blocks, portals, pads, coins, effects, or group parents!
+			// 1. Optional Turbo CPU: Force LDM skips ONLY pure High-Detail visual decoration at load!
 			if (Settings::useTurboForceLdm() &&
 			    obj->m_isHighDetail &&
 			    !obj->m_isTrigger &&
@@ -450,12 +465,29 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 				return;
 			}
 
-			// Real load-time NoGlow: stops GD from creating & updating tens of thousands of glow sprites!
+			// 2. Optional Bossfight-Safe Smart Deco Cull:
+			// ONLY touches pure static ungrouped filler decoration (m_groupCount == 0)!
+			// NEVER touches blocks, hazards, portals, triggers, animated objects, or bossfight parts/lasers!
+			const int decoCull = Settings::effectiveDecoCullLevel();
+			if (decoCull > 0 &&
+			    obj->m_objectType == GameObjectType::Decoration &&
+			    obj->m_classType == GameObjectClassType::Game &&
+			    !obj->m_isTrigger &&
+			    !obj->m_hasGroupParent &&
+			    !obj->m_hasGroupParentsString &&
+			    obj->m_groupCount == 0) {
+				if (decoCull >= 2 || ((m_fields->staticDecoCounter++ & 1u) != 0u)) {
+					LevelTelemetry::get().incSkippedLdmObject();
+					return;
+				}
+			}
+
+			// 3. Real load-time NoGlow: stops GD from creating & updating tens of thousands of glow sprites!
 			if (Settings::useTurboNoGlow()) {
 				obj->m_hasNoGlow = true;
 			}
 
-			// Optional Turbo CPU: skip per-frame screen-edge fade/enter math inside updateVisibility!
+			// 4. Optional Turbo CPU: skip per-frame screen-edge fade/enter math inside updateVisibility!
 			if (Settings::useTurboNoFade()) {
 				obj->m_isDontFade = true;
 				obj->m_isDontEnter = true;
@@ -471,9 +503,12 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 			m_level->m_lowDetailModeToggled = m_fields->origLdmToggled;
 			m_fields->forcedNativeLdm = false;
 		}
-		// Pre-warm all GPU/CPU hybrid pipelines & pin main thread to BIG/PRIME cores before frame 1!
+		m_fields->visGraceFrames = 24;
+		m_fields->visAccumDt = 0.0f;
+		// Pre-warm all GPU/CPU hybrid pipelines, pin BIG/PRIME cores & activate Android ADPF session!
 		HardwareRouter::get().detectGL();
 		HardwareRouter::get().pinMainThreadToBigCores();
+		HardwareRouter::get().ensureAdpfSession();
 		GLAccelerator::get().ensureInitialized();
 		GpuInstancer::get().ensureInitialized();
 		GraphicsPipeline::get().ensureInitialized();
@@ -484,7 +519,39 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 		LevelTelemetry::get().beginLevel(this);
 	}
 
+	void resetLevel() {
+		m_fields->visGraceFrames = 20;
+		m_fields->visAccumDt = 0.0f;
+		m_fields->lastVisCamX = -99999.0f;
+		PlayLayer::resetLevel();
+	}
+
 	void updateVisibility(float dt) {
+		if (Settings::useSmartVis60Hz() && !m_isPaused) {
+			m_fields->visAccumDt += dt;
+			auto const& cam = m_gameState.m_cameraPosition;
+			const bool camJumped =
+				(std::abs(cam.x - m_fields->lastVisCamX) > 22.0f) ||
+				(std::abs(cam.y - m_fields->lastVisCamY) > 22.0f);
+
+			if (m_fields->visGraceFrames > 0) {
+				m_fields->visGraceFrames--;
+			} else if (!camJumped && m_fields->visAccumDt < 0.0155f) {
+				// 60Hz Visibility pacing on 120/240Hz screens: skips redundant alternate-frame section scan
+				// while physics (240Hz), MoveActions, camera, and BatchDraw stay at full 120/240 FPS!
+				return;
+			}
+
+			m_fields->lastVisCamX = cam.x;
+			m_fields->lastVisCamY = cam.y;
+			float runDt = m_fields->visAccumDt;
+			m_fields->visAccumDt = 0.0f;
+			ScopedTimer t(&Profiler::addVisibility);
+			PlayLayer::updateVisibility(runDt);
+			return;
+		}
+
+		m_fields->visAccumDt = 0.0f;
 		ScopedTimer t(&Profiler::addVisibility);
 		PlayLayer::updateVisibility(dt);
 	}

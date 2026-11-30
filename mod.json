@@ -6,7 +6,7 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.9.2",
+	"version": "v0.9.5",
 	"developer": "nokottt",
 	"description": "Universal Win64 + Android64 Hybrid CPU+GPU optimizer, FSR Render Scaler, Turbo FPS Visual Trim, OBS Frame Pacer & benchmark suite for Geometry Dash.",
 	"resources": {
@@ -137,14 +137,28 @@
 		"anti-slowmo": {
 			"type": "bool",
 			"name": "Anti-SlowMo (Block GD Smooth Fix)",
-			"description": "Blocks Geometry Dash's Smooth Fix from intentionally slowing the game into slow-motion on lag transitions.",
-			"default": true
+			"description": "Blocks Geometry Dash's Smooth Fix from forcing slow-motion on lag transitions (OFF by default).",
+			"default": false
 		},
 		"big-core-pin": {
 			"type": "bool",
-			"name": "BIG/PRIME Core Pinning (Android / CPU Priority)",
-			"description": "Pins GD's render & update thread to fast BIG/PRIME cores on Android big.LITTLE SoCs (bans slow A520 LITTLE cores) and raises thread priority on Windows.",
+			"name": "BIG/PRIME Core Pinning + Android ADPF Boost",
+			"description": "Pins GD's render & update thread to fast BIG/PRIME cores and activates Android 12+ ADPF PerformanceHintSession so Snapdragon boosts clocks immediately on heavy transitions.",
 			"default": true
+		},
+		"smart-vis-60hz": {
+			"type": "bool",
+			"name": "Smart 60Hz Visibility (120/240Hz CPU Saver)",
+			"description": "Paces PlayLayer::updateVisibility at 60Hz on 120/240Hz displays while keeping 240Hz physics, 120/240 FPS movement, camera, and rendering untouched. Cuts Visibility CPU load in half!",
+			"default": false
+		},
+		"deco-cull-level": {
+			"type": "int",
+			"name": "Smart Static Deco Cull (0=Off, 1=-50%, 2=-100%)",
+			"description": "Skips pure static filler decoration (m_groupCount == 0) at level load. NEVER touches triggers, blocks, spikes, portals, or bossfight parts/lasers!",
+			"default": 0,
+			"min": 0,
+			"max": 2
 		},
 		"render-scale": {
 			"type": "int",

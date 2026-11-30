@@ -12,7 +12,10 @@
 
 #ifdef GEODE_IS_ANDROID
 #include <EGL/egl.h>
+#include <chrono>
+#include <dlfcn.h>
 #include <sched.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #elif defined(GEODE_IS_WINDOWS)
 #include <windows.h>
@@ -30,6 +33,25 @@ std::string toLowerCopy(std::string const& s) {
 	}
 	return out;
 }
+
+#ifdef GEODE_IS_ANDROID
+// Android 12+ ADPF (APerformanceHintManager / APerformanceHintSession) dynamically loaded from libandroid.so
+using PFN_APerformanceHint_getManager = void* (*)();
+using PFN_APerformanceHint_createSession = void* (*)(void* manager, const int32_t* threadIds, size_t size, int64_t initialTargetWorkDurationNanos);
+using PFN_APerformanceHint_reportActualWorkDuration = int (*)(void* session, int64_t actualDurationNanos);
+using PFN_APerformanceHint_sendHint = int (*)(void* session, int32_t hint);
+using PFN_APerformanceHint_notifyWorkloadIncrease = int (*)(void* session, bool cpu, bool gpu, const char* debugName);
+
+PFN_APerformanceHint_getManager fnAdpfGetManager = nullptr;
+PFN_APerformanceHint_createSession fnAdpfCreateSession = nullptr;
+PFN_APerformanceHint_reportActualWorkDuration fnAdpfReportActual = nullptr;
+PFN_APerformanceHint_sendHint fnAdpfSendHint = nullptr;
+PFN_APerformanceHint_notifyWorkloadIncrease fnAdpfNotifyIncrease = nullptr;
+
+// SessionHint::CPU_LOAD_UP = 0 in Android NDK performance_hint.h
+constexpr int32_t kAdpfHintCpuLoadUp = 0;
+constexpr int64_t kAdpfTargetNs = 7'500'000ll; // 7.5 ms tight 120 FPS target -> keeps Snapdragon boosted!
+#endif
 } // namespace
 
 HardwareRouter& HardwareRouter::get() {
@@ -148,6 +170,79 @@ void HardwareRouter::detectGL() {
 	);
 
 	pinMainThreadToBigCores();
+	ensureAdpfSession();
+}
+
+void HardwareRouter::ensureAdpfSession() {
+#ifdef GEODE_IS_ANDROID
+	if (m_adpfInitialized) {
+		return;
+	}
+	m_adpfInitialized = true;
+
+	void* lib = dlopen("libandroid.so", RTLD_NOW);
+	if (!lib) {
+		return;
+	}
+	fnAdpfGetManager = reinterpret_cast<PFN_APerformanceHint_getManager>(dlsym(lib, "APerformanceHint_getManager"));
+	fnAdpfCreateSession = reinterpret_cast<PFN_APerformanceHint_createSession>(dlsym(lib, "APerformanceHint_createSession"));
+	fnAdpfReportActual = reinterpret_cast<PFN_APerformanceHint_reportActualWorkDuration>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
+	fnAdpfSendHint = reinterpret_cast<PFN_APerformanceHint_sendHint>(dlsym(lib, "APerformanceHint_sendHint"));
+	fnAdpfNotifyIncrease = reinterpret_cast<PFN_APerformanceHint_notifyWorkloadIncrease>(dlsym(lib, "APerformanceHint_notifyWorkloadIncrease"));
+
+	if (!fnAdpfGetManager || !fnAdpfCreateSession || !fnAdpfReportActual) {
+		return;
+	}
+
+	void* mgr = fnAdpfGetManager();
+	if (!mgr) {
+		return;
+	}
+
+	int32_t tid = static_cast<int32_t>(syscall(SYS_gettid));
+	m_adpfSession = fnAdpfCreateSession(mgr, &tid, 1, kAdpfTargetNs);
+	if (m_adpfSession) {
+		m_adpfActive = true;
+		log::info(
+			"[Capybara] Android ADPF PerformanceHintSession ACTIVE (tid: {}, target: {:.2f}ms, workloadNotify: {})",
+			tid, static_cast<double>(kAdpfTargetNs) / 1e6, fnAdpfNotifyIncrease ? "YES" : "NO"
+		);
+	}
+#endif
+}
+
+void HardwareRouter::reportAdpfFrameWork(int64_t actualWorkNanos) {
+#ifdef GEODE_IS_ANDROID
+	if (!Settings::useBigCorePin()) {
+		return;
+	}
+	if (!m_adpfInitialized) {
+		ensureAdpfSession();
+	}
+	if (!m_adpfActive || !m_adpfSession || !fnAdpfReportActual) {
+		return;
+	}
+	// Clamp to sensible ADPF bounds (0.5ms .. 100ms)
+	int64_t clamped = std::clamp<int64_t>(actualWorkNanos, 500'000ll, 100'000'000ll);
+	fnAdpfReportActual(m_adpfSession, clamped);
+
+	// On heavy frames (> 6.0 ms CPU work), fire an immediate CPU boost hint (throttled to once per 250ms)
+	if (clamped >= 6'000'000ll) {
+		auto nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()
+		).count();
+		if (nowNs - m_adpfLastBoostNs >= 250'000'000ll) {
+			m_adpfLastBoostNs = nowNs;
+			if (fnAdpfNotifyIncrease) {
+				fnAdpfNotifyIncrease(m_adpfSession, true, false, "CapybaraHeavyFrame");
+			} else if (fnAdpfSendHint) {
+				fnAdpfSendHint(m_adpfSession, kAdpfHintCpuLoadUp);
+			}
+		}
+	}
+#else
+	(void)actualWorkNanos;
+#endif
 }
 
 void HardwareRouter::pinMainThreadToBigCores() {
@@ -249,8 +344,9 @@ std::string HardwareRouter::currentCpuStatus() const {
 		}
 	}
 	return fmt::format(
-		"Core #{} @ {}MHz (Pin: {} [{}])",
-		cpu, curKhz / 1000, m_bigCoresPinned ? "ON" : "OFF", m_bigCoresDesc
+		"Core #{} @ {}MHz (Pin: {} [{}], ADPF: {})",
+		cpu, curKhz / 1000, m_bigCoresPinned ? "ON" : "OFF", m_bigCoresDesc,
+		m_adpfActive ? "ON" : "OFF"
 	);
 #else
 	return fmt::format("Priority: {}", m_bigCoresDesc);

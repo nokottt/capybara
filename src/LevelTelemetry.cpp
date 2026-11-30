@@ -173,14 +173,16 @@ std::string LevelTelemetry::buildSettingsSummary() const {
 	bool stock = Settings::isStockBypass();
 	return fmt::format(
 		"Mode: {} | RenderScale: {}% | RCAS: {}% | Shaders2.2: {} | Particles: {}% | "
-		"ForceLDM: {} | NoFade: {} | NoGlow: {} | NoAdd: {} | Ring: {} | DirtyRange: {} | GpuInst: {} | "
-		"BatchFast: {} | HSVCache: {} | CpuMT: {} | Pacer: {}fps",
+		"SmartVis60: {} | ForceLDM: {} | DecoCull: {} | NoFade: {} | NoGlow: {} | NoAdd: {} | "
+		"Ring: {} | DirtyRange: {} | GpuInst: {} | BatchFast: {} | HSVCache: {} | CpuMT: {} | Pacer: {}fps",
 		stock ? "STOCK_BYPASS" : "CAPYBARA_ON",
 		Settings::effectiveRenderScale(),
 		Settings::rcasSharpening.load(std::memory_order_relaxed),
 		Settings::effectiveShaderResScale(),
 		Settings::effectiveParticleScale(),
+		Settings::useSmartVis60Hz() ? "ON" : "OFF",
 		Settings::useTurboForceLdm() ? "ON" : "OFF",
+		Settings::effectiveDecoCullLevel(),
 		Settings::useTurboNoFade() ? "ON" : "OFF",
 		Settings::useTurboNoGlow() ? "ON" : "OFF",
 		Settings::useTurboNoAdditive() ? "ON" : "OFF",
@@ -484,9 +486,9 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	out.reserve(8192);
 
 	out += fmt::format(
-		"=== Capybara v0.9.2 Automatic Level Telemetry ===\n"
+		"=== Capybara v0.9.5 Automatic Level Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
-		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported, {} skipped by ForceLDM) | LDM: {}/{}\n"
+		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported, {} skipped by LDM/DecoCull) | LDM: {}/{}\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"
 		"Device: {} | {} | {} threads | SIMD: {} | Tier: {} | Backend: {}\n"
 		"CPU & Timing: {} | GD SmoothFix: {}/{} | AntiSlowMo: {}\n"

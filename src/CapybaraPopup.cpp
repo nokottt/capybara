@@ -195,7 +195,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} потоков {} · v0.9.2",
+		"{} · {} · {} потоков {} · v0.9.5",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
@@ -267,8 +267,8 @@ void CapybaraPopup::buildPerformanceTab(CCNode* page) {
 	menu->addChild(b3);
 
 	// 10 clean engine toggles (0% LDM!)
-	addToggleRow(page, menu, 24.f, 166.f, "Анти-СлоуМо (SmoothFix)", Settings::antiSlowMo.load(), menu_selector(CapybaraPopup::onToggleAntiSlowMo), 29);
-	addToggleRow(page, menu, 24.f, 144.f, "BIG-ядра CPU (приоритет)", Settings::bigCorePin.load(), menu_selector(CapybaraPopup::onToggleBigCorePin), 30);
+	addToggleRow(page, menu, 24.f, 166.f, "BIG-ядра + ADPF буст", Settings::bigCorePin.load(), menu_selector(CapybaraPopup::onToggleBigCorePin), 30);
+	addToggleRow(page, menu, 24.f, 144.f, "Умная видимость 60Hz", Settings::smartVis60Hz.load(), menu_selector(CapybaraPopup::onToggleSmartVis), 31);
 	addToggleRow(page, menu, 24.f, 122.f, "GPU-буфер (без фризов)", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
 	addToggleRow(page, menu, 24.f, 100.f, "Частичная загрузка", Settings::dirtyRangeUpload.load(), menu_selector(CapybaraPopup::onToggleDirtyRange), 19);
 	addToggleRow(page, menu, 24.f,  78.f, "Частицы на GPU", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
@@ -330,11 +330,12 @@ void CapybaraPopup::buildGraphicsTab(CCNode* page) {
 		menu->addChild(infoBtn);
 	};
 
-	addCycleControl(208.f, "Масштаб рендера (FSR)", menu_selector(CapybaraPopup::onCycleRenderScale), m_renderScaleLabel, 25);
-	addCycleControl(175.f, "Шейдеры 2.2", menu_selector(CapybaraPopup::onCycleShaderRes), m_shaderResLabel, 21);
-	addCycleControl(142.f, "Стабилизатор FPS", menu_selector(CapybaraPopup::onCycleObsPacer), m_obsPacerLabel, 18);
-	addCycleControl(109.f, "Резкость (RCAS)", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
-	addCycleControl(76.f,  "Количество частиц", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
+	addCycleControl(210.f, "Масштаб рендера (FSR)", menu_selector(CapybaraPopup::onCycleRenderScale), m_renderScaleLabel, 25);
+	addCycleControl(183.f, "Срез стат. декора", menu_selector(CapybaraPopup::onCycleDecoCull), m_decoCullLabel, 32);
+	addCycleControl(156.f, "Шейдеры 2.2", menu_selector(CapybaraPopup::onCycleShaderRes), m_shaderResLabel, 21);
+	addCycleControl(129.f, "Стабилизатор FPS", menu_selector(CapybaraPopup::onCycleObsPacer), m_obsPacerLabel, 18);
+	addCycleControl(102.f, "Резкость (RCAS)", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
+	addCycleControl( 75.f, "Количество частиц", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
 
 	refreshGraphicsLabels();
 }
@@ -415,6 +416,12 @@ void CapybaraPopup::refreshGraphicsLabels() {
 		else if (v >= 60) m_renderScaleLabel->setString("60% (Быстро ++FPS)");
 		else m_renderScaleLabel->setString("50% (Ультра +++FPS)");
 	}
+	if (m_decoCullLabel) {
+		int v = Settings::decoCullLevel.load(std::memory_order_relaxed);
+		if (v <= 0) m_decoCullLabel->setString("Выкл (100% декор)");
+		else if (v == 1) m_decoCullLabel->setString("-50% статики (+CPU)");
+		else m_decoCullLabel->setString("Без статики (++CPU)");
+	}
 	if (m_shaderResLabel) {
 		int v = Settings::shaderResScale.load(std::memory_order_relaxed);
 		if (v < 0) m_shaderResLabel->setString("Выкл (+++FPS)");
@@ -454,7 +461,10 @@ void CapybaraPopup::onTabBtn(CCObject* sender) {
 
 void CapybaraPopup::onPresetAuto(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("big-core-pin", Settings::bigCorePin, true);
+	Settings::setBool("smart-vis-60hz", Settings::smartVis60Hz, false);
 	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, false);
+	Settings::setInt("deco-cull-level", Settings::decoCullLevel, 0, 0, 2);
 	Settings::setBool("turbo-no-fade", Settings::turboNoFade, false);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, false);
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
@@ -465,22 +475,26 @@ void CapybaraPopup::onPresetAuto(CCObject*) {
 		Settings::setInt("obs-frame-pacer", Settings::obsFramePacerFps, 0, 0, 240);
 	}
 #endif
+	HardwareRouter::get().pinMainThreadToBigCores();
 	reopenCurrentTab();
 
 	auto& hw = HardwareRouter::get();
 	std::string msg = fmt::format(
 		"Включен режим «Авто (0% LDM)»!\n\n"
-		"Профиль: {} ({} потоков, {})\n"
+		"Профиль: {} · ADPF буст CPU + BIG-ядра\n"
 		"Графика на 100% оригинальная,\n"
 		"работают только безопасные ускорения движка.",
-		hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
+		hw.tierName()
 	);
 	showRuInfoPopup("Режим: Авто (0% LDM)", msg);
 }
 
 void CapybaraPopup::onPresetSport(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("big-core-pin", Settings::bigCorePin, true);
+	Settings::setBool("smart-vis-60hz", Settings::smartVis60Hz, true);
 	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, false);
+	Settings::setInt("deco-cull-level", Settings::decoCullLevel, 0, 0, 2);
 	Settings::setBool("turbo-no-fade", Settings::turboNoFade, false);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
@@ -493,21 +507,24 @@ void CapybaraPopup::onPresetSport(CCObject*) {
 		Settings::setInt("obs-frame-pacer", Settings::obsFramePacerFps, 0, 0, 240);
 	}
 #endif
+	HardwareRouter::get().pinMainThreadToBigCores();
 	reopenCurrentTab();
 
 	showRuInfoPopup(
 		"Режим: Спорт (+FPS)",
-		"Отличный баланс для стабильных FPS и боссов!\n\n"
-		"• Масштаб рендера: 75% + резкость RCAS\n"
-		"• Шейдеры 2.2: 50% · Частицы: 50%\n"
-		"• Убрано свечение (Glow)\n"
-		"Лазеры и атаки боссов 100% видны!"
+		"Баланс для стабильных 120 FPS и боссов!\n\n"
+		"• ADPF буст CPU + Умная видимость 60Hz (-50% CPU Vis!)\n"
+		"• Масштаб рендера: 75% · Шейдеры: 50% · Частицы: 50%\n"
+		"• Убрано свечение, весь декор и боссы 100% на месте!"
 	);
 }
 
 void CapybaraPopup::onPresetMaxFps(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("big-core-pin", Settings::bigCorePin, true);
+	Settings::setBool("smart-vis-60hz", Settings::smartVis60Hz, true);
 	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, true);
+	Settings::setInt("deco-cull-level", Settings::decoCullLevel, 1, 0, 2);
 	Settings::setBool("turbo-no-fade", Settings::turboNoFade, false);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
 	// NEVER hide Additive Blending automatically so bossfight lasers & warnings stay 100% readable!
@@ -521,15 +538,16 @@ void CapybaraPopup::onPresetMaxFps(CCObject*) {
 		Settings::setInt("obs-frame-pacer", Settings::obsFramePacerFps, 0, 0, 240);
 	}
 #endif
+	HardwareRouter::get().pinMainThreadToBigCores();
 	reopenCurrentTab();
 
 	showRuInfoPopup(
 		"Режим: МАКС FPS (+++)",
-		"Максимум FPS БЕЗ слепых боссфайтов!\n\n"
-		"• Нативный Force LDM (без HD-декора на CPU!)\n"
-		"• Масштаб рендера: 60% · Шейдеры: 50% · Частицы: 25%\n"
-		"• Убрано свечение, но наложения/лазеры боссов ВИДНЫ!\n"
-		"ВАЖНО: выйди и зайди в уровень заново для Force LDM!"
+		"Максимум FPS на монстр-уровнях (боссы видны!)\n\n"
+		"• ADPF буст CPU + Умная видимость 60Hz\n"
+		"• Нативный Force LDM + Срез стат. декора (-50%)\n"
+		"• Рендер: 60% · Шейдеры: 50% · Частицы: 25%\n"
+		"ВАЖНО: выйди и зайди в уровень заново!"
 	);
 }
 
@@ -584,6 +602,11 @@ void CapybaraPopup::onToggleBigCorePin(CCObject* sender) {
 	HardwareRouter::get().pinMainThreadToBigCores();
 }
 
+void CapybaraPopup::onToggleSmartVis(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("smart-vis-60hz", Settings::smartVis60Hz, !t->isToggled());
+}
+
 void CapybaraPopup::onToggleHideButtons(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("hide-menu-buttons", Settings::hideMenuButtons, !t->isToggled());
@@ -635,6 +658,13 @@ void CapybaraPopup::onCycleRenderScale(CCObject*) {
 	else if (cur >= 60) next = 50;
 	else next = 100;
 	Settings::setInt("render-scale", Settings::renderScale, next, 50, 100);
+	refreshGraphicsLabels();
+}
+
+void CapybaraPopup::onCycleDecoCull(CCObject*) {
+	int cur = Settings::decoCullLevel.load(std::memory_order_relaxed);
+	int next = (cur + 1) % 3;
+	Settings::setInt("deco-cull-level", Settings::decoCullLevel, next, 0, 2);
 	refreshGraphicsLabels();
 }
 
@@ -790,8 +820,16 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 			desc = "Блокирует встроенный Smooth Fix в GD, который\nна 120 Гц экранах при любом падении FPS намеренно\nпереводит всю игру в замедление (слоу-мо)!\nРекомендуется держать всегда ВКЛ.";
 			break;
 		case 30:
-			title = "BIG-ядра CPU (приоритет)";
-			desc = "На Android привязывает поток GD строго к быстрым\nBIG/Prime ядрам (A720/X4), запрещая системе\nскидывать игру на слабые A520 ядра (в 2.5x медленнее)!\nНа ПК повышает приоритет потока игры.";
+			title = "BIG-ядра + Android ADPF буст";
+			desc = "Привязывает поток GD к быстрым ядрам (A720/X4)\nи через Android ADPF PerformanceHint сообщает\nпроцессору держать 2.8-3.0 GHz на тяжелых кадрах\nвместо сброса частоты до 1.5 GHz! (На ПК: приоритет).";
+			break;
+		case 31:
+			title = "Умная видимость 60Hz (+CPU)";
+			desc = "На 120/240 Гц экранах запускает тяжелый скан\nPlayLayer::updateVisibility в 60 Гц (как в 60 FPS),\nоставляя физику 240 Гц, движения, камеру и рендер\nна полных 120/240 FPS! Режет нагрузку Visibility в 2x!";
+			break;
+		case 32:
+			title = "Срез статического декора";
+			desc = "На загрузке режет ТОЛЬКО чистую фоновую статику\n(Decoration без Group ID — m_groupCount == 0).\nНИКОГДА не трогает блоки, шипы, порталы, триггеры\nи боссфайты! Перезайди в уровень после изменения.";
 			break;
 		default:
 			desc = "Capybara — оптимизация и графика для GD.";

@@ -54,6 +54,7 @@ private:
 	void onToggleParticleCull(cocos2d::CCObject* sender);
 	void onToggleAntiSlowMo(cocos2d::CCObject* sender);
 	void onToggleBigCorePin(cocos2d::CCObject* sender);
+	void onToggleSmartVis(cocos2d::CCObject* sender);
 	void onToggleHideButtons(cocos2d::CCObject* sender);
 	void onToggleTurboNoGlow(cocos2d::CCObject* sender);
 	void onToggleTurboNoAdditive(cocos2d::CCObject* sender);
@@ -63,6 +64,7 @@ private:
 	void onToggleProfiler(cocos2d::CCObject* sender);
 	void onToggleCompact(cocos2d::CCObject* sender);
 	void onCycleRenderScale(cocos2d::CCObject* sender);
+	void onCycleDecoCull(cocos2d::CCObject* sender);
 	void onCycleShaderRes(cocos2d::CCObject* sender);
 	void onCycleObsPacer(cocos2d::CCObject* sender);
 	void onCycleParticleScale(cocos2d::CCObject* sender);
@@ -81,6 +83,7 @@ private:
 	std::array<cocos2d::CCNode*, 3> m_tabNodes{};
 
 	cocos2d::CCLabelBMFont* m_renderScaleLabel = nullptr;
+	cocos2d::CCLabelBMFont* m_decoCullLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_shaderResLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_obsPacerLabel = nullptr;
 	cocos2d::CCLabelBMFont* m_particleScaleLabel = nullptr;
