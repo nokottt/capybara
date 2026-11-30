@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -50,17 +51,17 @@ inline bool tryCullInvisibleLeaf(CCSprite* sp, ccV3F_C4B_T2F_Quad const* atlasQu
 	return false;
 }
 
-// 100% bit-exact, thread-safe inline fast transform for simple non-rotated, non-skewed, visible leaf sprites!
-// Any sprite with rotation, skew, children, vertex-mod, RobTop 2.2 extra offsets, or hidden/waking state
-// falls back to vanilla CCSprite::updateTransform() on the main thread.
+// 100% bit-exact, thread-safe inline fast transform for visible leaf sprites (non-rotated AND 2D-rotated!).
+// Any sprite with skew, separate rotX/rotY, children, vertex-mod, RobTop 2.2 extra offsets, or hidden/waking state
+// falls back cleanly to vanilla CCSprite::updateTransform() on the main thread.
 inline bool tryFastLeafTransform(CCSprite* sp, ccV3F_C4B_T2F_Quad* atlasQuads, unsigned int atlasCap) {
-	if (sp->m_bHasChildren || sp->m_bUseVertexMod || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
+	if (sp->m_bHasChildren || sp->m_bUseVertexMod || sp->m_bAdditionalTransformDirty) {
 		return false;
 	}
 	if (!sp->m_bVisible || sp->m_bDontDraw || sp->m_bShouldBeHidden || sp->m_bIgnoreAnchorPointForPosition) {
 		return false;
 	}
-	if (sp->m_fRotationX != 0.0f || sp->m_fRotationY != 0.0f || sp->m_fSkewX != 0.0f || sp->m_fSkewY != 0.0f) {
+	if (sp->m_fSkewX != 0.0f || sp->m_fSkewY != 0.0f || sp->m_fRotationX != sp->m_fRotationY) {
 		return false;
 	}
 	if (sp->m_fTransformX != 0.0f || sp->m_fTransformY != 0.0f) {
@@ -73,33 +74,87 @@ inline bool tryFastLeafTransform(CCSprite* sp, ccV3F_C4B_T2F_Quad* atlasQuads, u
 
 	const float sx = sp->m_fScaleX;
 	const float sy = sp->m_fScaleY;
-	const float tx = sp->m_obPosition.x - sp->m_obAnchorPointInPoints.x * sx;
-	const float ty = sp->m_obPosition.y - sp->m_obAnchorPointInPoints.y * sy;
-	const float x1 = tx + sp->m_obOffsetPosition.x * sx;
-	const float y1 = ty + sp->m_obOffsetPosition.y * sy;
-	const float x2 = x1 + sp->m_obRect.size.width * sx;
-	const float y2 = y1 + sp->m_obRect.size.height * sy;
 	const float z = sp->m_fVertexZ;
-
+	const float rot = sp->m_fRotationX;
 	auto& q = sp->m_sQuad;
-	q.bl.vertices.x = x1; q.bl.vertices.y = y1; q.bl.vertices.z = z;
-	q.br.vertices.x = x2; q.br.vertices.y = y1; q.br.vertices.z = z;
-	q.tl.vertices.x = x1; q.tl.vertices.y = y2; q.tl.vertices.z = z;
-	q.tr.vertices.x = x2; q.tr.vertices.y = y2; q.tr.vertices.z = z;
 
-	// Sync affine cache identically to CCSprite::updateTransform()
-	sp->m_transformToBatch.a = sx;
-	sp->m_transformToBatch.b = 0.0f;
-	sp->m_transformToBatch.c = 0.0f;
-	sp->m_transformToBatch.d = sy;
-	sp->m_transformToBatch.tx = tx;
-	sp->m_transformToBatch.ty = ty;
+	if (rot == 0.0f) {
+		const float tx = sp->m_obPosition.x - sp->m_obAnchorPointInPoints.x * sx;
+		const float ty = sp->m_obPosition.y - sp->m_obAnchorPointInPoints.y * sy;
+		const float x1 = tx + sp->m_obOffsetPosition.x * sx;
+		const float y1 = ty + sp->m_obOffsetPosition.y * sy;
+		const float x2 = x1 + sp->m_obRect.size.width * sx;
+		const float y2 = y1 + sp->m_obRect.size.height * sy;
+
+		q.bl.vertices.x = x1; q.bl.vertices.y = y1; q.bl.vertices.z = z;
+		q.br.vertices.x = x2; q.br.vertices.y = y1; q.br.vertices.z = z;
+		q.tl.vertices.x = x1; q.tl.vertices.y = y2; q.tl.vertices.z = z;
+		q.tr.vertices.x = x2; q.tr.vertices.y = y2; q.tr.vertices.z = z;
+
+		sp->m_transformToBatch.a = sx;
+		sp->m_transformToBatch.b = 0.0f;
+		sp->m_transformToBatch.c = 0.0f;
+		sp->m_transformToBatch.d = sy;
+		sp->m_transformToBatch.tx = tx;
+		sp->m_transformToBatch.ty = ty;
+	} else {
+		float c, s;
+		if (rot == 90.0f || rot == -270.0f) {
+			c = 0.0f; s = -1.0f;
+		} else if (rot == 180.0f || rot == -180.0f) {
+			c = -1.0f; s = 0.0f;
+		} else if (rot == 270.0f || rot == -90.0f) {
+			c = 0.0f; s = 1.0f;
+		} else {
+			constexpr float kDegToRadNeg = -0.017453292519943295f;
+			const float rad = rot * kDegToRadNeg;
+			c = std::cos(rad);
+			s = std::sin(rad);
+		}
+
+		const float a = c * sx;
+		const float b = s * sx;
+		const float c2 = -s * sy;
+		const float d = c * sy;
+
+		const float ax = sp->m_obAnchorPointInPoints.x;
+		const float ay = sp->m_obAnchorPointInPoints.y;
+		const float tx = sp->m_obPosition.x - (a * ax + c2 * ay);
+		const float ty = sp->m_obPosition.y - (b * ax + d * ay);
+
+		const float x1 = sp->m_obOffsetPosition.x;
+		const float y1 = sp->m_obOffsetPosition.y;
+		const float x2 = x1 + sp->m_obRect.size.width;
+		const float y2 = y1 + sp->m_obRect.size.height;
+
+		const float ax1 = x1 * a + tx;
+		const float ax2 = x2 * a + tx;
+		const float bx1 = x1 * b + ty;
+		const float bx2 = x2 * b + ty;
+		const float cy1 = y1 * c2;
+		const float cy2 = y2 * c2;
+		const float dy1 = y1 * d;
+		const float dy2 = y2 * d;
+
+		q.bl.vertices.x = ax1 + cy1; q.bl.vertices.y = bx1 + dy1; q.bl.vertices.z = z;
+		q.br.vertices.x = ax2 + cy1; q.br.vertices.y = bx2 + dy1; q.br.vertices.z = z;
+		q.tl.vertices.x = ax1 + cy2; q.tl.vertices.y = bx1 + dy2; q.tl.vertices.z = z;
+		q.tr.vertices.x = ax2 + cy2; q.tr.vertices.y = bx2 + dy2; q.tr.vertices.z = z;
+
+		sp->m_transformToBatch.a = a;
+		sp->m_transformToBatch.b = b;
+		sp->m_transformToBatch.c = c2;
+		sp->m_transformToBatch.d = d;
+		sp->m_transformToBatch.tx = tx;
+		sp->m_transformToBatch.ty = ty;
+	}
 
 	atlasQuads[idx] = q;
 
 	sp->m_bDirty = false;
 	sp->m_bRecursiveDirty = false;
 	sp->m_bTransformDirty = false;
+	sp->m_bPositionDirty = false;
 	return true;
 }
 } // namespace

@@ -40,7 +40,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.8.2 Universal Auto-Telemetry & Mobile Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.9.0 Universal CPU+GPU Hybrid & Async Telemetry initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -364,21 +364,35 @@ class $modify(CapybaraShaderLayer, ShaderLayer) {
 };
 
 // =====================================================================
-// 4. PlayLayer & GJBaseGameLayer Read-Only Profiler + Pipeline Warmup
+// 4. PlayLayer & GJBaseGameLayer Profiler, Load-Time CPU Surgery & Warmup
 // =====================================================================
 class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	void update(float dt) {
-		ScopedTimer t(&Profiler::addGameUpdate);
+		static int s_updDepth = 0;
+		const bool outer = (s_updDepth++ == 0);
+		auto t0 = outer ? Profiler::Clock::now() : Profiler::Clock::time_point{};
 		GJBaseGameLayer::update(dt);
+		s_updDepth--;
+		if (outer) {
+			double ms = std::chrono::duration<double, std::milli>(Profiler::Clock::now() - t0).count();
+			Profiler::get().addGameUpdate(ms);
+		}
 	}
 
 	void processMoveActions() {
-		ScopedTimer t(&Profiler::addMoveActions);
+		static int s_moveDepth = 0;
+		const bool outer = (s_moveDepth++ == 0);
+		auto t0 = outer ? Profiler::Clock::now() : Profiler::Clock::time_point{};
 		GJBaseGameLayer::processMoveActions();
+		s_moveDepth--;
+		if (outer) {
+			double ms = std::chrono::duration<double, std::milli>(Profiler::Clock::now() - t0).count();
+			Profiler::get().addMoveActions(ms);
+		}
 	}
 
 	void processMoveActionsStep(float dt, bool visibleFrame) {
-		ScopedTimer t(&Profiler::addMoveActions);
+		// processMoveActionsStep calls processMoveActions internally; measure it without double-counting!
 		GJBaseGameLayer::processMoveActionsStep(dt, visibleFrame);
 	}
 
@@ -394,6 +408,40 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(CapybaraPlayLayer, PlayLayer) {
+	bool init(GJGameLevel* level, bool dontCreateObjects) {
+		LevelTelemetry::get().resetLoadCounters();
+		return PlayLayer::init(level, dontCreateObjects);
+	}
+
+	void addObject(GameObject* obj) {
+		if (obj) {
+			// Optional Turbo CPU: Force LDM skips ONLY pure High-Detail visual decoration at load!
+			// NEVER touches triggers, hazards, blocks, portals, pads, coins, effects, or group parents!
+			if (Settings::useTurboForceLdm() &&
+			    obj->m_isHighDetail &&
+			    !obj->m_isTrigger &&
+			    !obj->m_hasGroupParent &&
+			    !obj->m_hasGroupParentsString &&
+			    obj->m_objectType == GameObjectType::Decoration &&
+			    obj->m_classType != GameObjectClassType::Effect) {
+				LevelTelemetry::get().incSkippedLdmObject();
+				return;
+			}
+
+			// Real load-time NoGlow: stops GD from creating & updating tens of thousands of glow sprites!
+			if (Settings::useTurboNoGlow()) {
+				obj->m_hasNoGlow = true;
+			}
+
+			// Optional Turbo CPU: skip per-frame screen-edge fade/enter math inside updateVisibility!
+			if (Settings::useTurboNoFade()) {
+				obj->m_isDontFade = true;
+				obj->m_isDontEnter = true;
+			}
+		}
+		PlayLayer::addObject(obj);
+	}
+
 	void setupHasCompleted() {
 		PlayLayer::setupHasCompleted();
 		// Pre-warm all GPU/CPU hybrid pipelines before frame 1 to prevent initial stutters!

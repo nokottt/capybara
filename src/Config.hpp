@@ -26,6 +26,8 @@ struct Settings {
 	// Optional Turbo FPS visual trim toggles (ALL OFF by default -> 0% LDM out of the box!)
 	inline static std::atomic<bool> turboNoGlow{false};
 	inline static std::atomic<bool> turboNoAdditive{false};
+	inline static std::atomic<bool> turboForceLdm{false};
+	inline static std::atomic<bool> turboNoFade{false};
 
 	inline static std::atomic<int> renderScale{100};      // 50..100 (100 = Native)
 	inline static std::atomic<int> shaderResScale{100};   // -1 = Disabled, 0 = Vanilla 2608px, 50/75/100 = Scaled/Native
@@ -81,6 +83,12 @@ struct Settings {
 	static bool useTurboNoAdditive() {
 		return !isStockBypass() && turboNoAdditive.load(std::memory_order_relaxed);
 	}
+	static bool useTurboForceLdm() {
+		return !isStockBypass() && turboForceLdm.load(std::memory_order_relaxed);
+	}
+	static bool useTurboNoFade() {
+		return !isStockBypass() && turboNoFade.load(std::memory_order_relaxed);
+	}
 	static int effectiveRenderScale() {
 		return isStockBypass() ? 100 : renderScale.load(std::memory_order_relaxed);
 	}
@@ -116,6 +124,8 @@ struct Settings {
 		hideMenuButtons.store(mod->getSettingValue<bool>("hide-menu-buttons"), std::memory_order_relaxed);
 		turboNoGlow.store(mod->getSettingValue<bool>("turbo-no-glow"), std::memory_order_relaxed);
 		turboNoAdditive.store(mod->getSettingValue<bool>("turbo-no-additive"), std::memory_order_relaxed);
+		turboForceLdm.store(mod->getSettingValue<bool>("turbo-force-ldm"), std::memory_order_relaxed);
+		turboNoFade.store(mod->getSettingValue<bool>("turbo-no-fade"), std::memory_order_relaxed);
 		renderScale.store(
 			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("render-scale"), 50, 100)),
 			std::memory_order_relaxed
@@ -171,6 +181,8 @@ struct Settings {
 		geode::listenForSettingChanges<bool>("hide-menu-buttons", [](bool v) { hideMenuButtons.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("turbo-no-glow", [](bool v) { turboNoGlow.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("turbo-no-additive", [](bool v) { turboNoAdditive.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("turbo-force-ldm", [](bool v) { turboForceLdm.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("turbo-no-fade", [](bool v) { turboNoFade.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<int64_t>("render-scale", [](int64_t v) {
 			renderScale.store(static_cast<int>(std::clamp<int64_t>(v, 50, 100)), std::memory_order_relaxed);
 		});
@@ -223,6 +235,8 @@ struct Settings {
 		setBool("hide-menu-buttons", hideMenuButtons, false);
 		setBool("turbo-no-glow", turboNoGlow, false);
 		setBool("turbo-no-additive", turboNoAdditive, false);
+		setBool("turbo-force-ldm", turboForceLdm, false);
+		setBool("turbo-no-fade", turboNoFade, false);
 		setInt("render-scale", renderScale, 100, 50, 100);
 		setInt("shader-res-scale", shaderResScale, 100, -1, 100);
 		setInt("obs-frame-pacer", obsFramePacerFps, 0, 0, 240);

@@ -25,7 +25,7 @@ private:
 		bool valid = false;
 	};
 
-	static constexpr size_t CACHE_SIZE = 256; // Power of 2, fits cleanly inside L1 cache (~6 KB)
+	static constexpr size_t CACHE_SIZE = 4096; // Power of 2 (~96 KB, fits inside L2 cache; kills thrashing on 300k-obj levels!)
 	std::array<Entry, CACHE_SIZE> m_entries{};
 
 	static void makeKey(cocos2d::ccColor3B const& c, cocos2d::ccHSVValue const& hsv, uint64_t& lo, uint64_t& hi, size_t& slot);

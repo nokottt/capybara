@@ -44,6 +44,8 @@ public:
 	static LevelTelemetry& get();
 
 	// Automatically called from PlayLayer lifecycle hooks
+	void resetLoadCounters() { m_skippedLdmObjects = 0; }
+	void incSkippedLdmObject() { m_skippedLdmObjects++; }
 	void beginLevel(PlayLayer* pl);
 	void markCompleted();
 	void endLevel(char const* reason = "quit");
@@ -102,6 +104,7 @@ private:
 	int m_levelId = 0;
 	int m_reportedObjects = 0;
 	int m_loadedObjects = 0;
+	uint32_t m_skippedLdmObjects = 0;
 	bool m_levelHasLdm = false;
 	bool m_levelLdmEnabled = false;
 	bool m_practiceMode = false;

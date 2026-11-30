@@ -6,10 +6,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <condition_variable>
 #include <ctime>
+#include <deque>
 #include <fmt/format.h>
 #include <fstream>
+#include <mutex>
 #include <numeric>
+#include <thread>
 
 using namespace geode::prelude;
 
@@ -18,6 +22,87 @@ namespace capybara {
 namespace {
 constexpr size_t kMaxFrameSamples = 120000;
 constexpr size_t kMaxBuckets = 240; // 20 minutes of 5-sec buckets
+
+// Dedicated background writer so /sdcard/ FUSE I/O NEVER stalls the main render thread (0.00ms stutter!)
+struct AsyncWriteJob {
+	std::string dirStr;
+	std::string fileName;
+	std::string reportText;
+	std::string csvLine; // empty unless appendCsv
+};
+
+class AsyncLogWriter {
+public:
+	static AsyncLogWriter& get() {
+		static AsyncLogWriter instance;
+		return instance;
+	}
+
+	void enqueue(AsyncWriteJob job) {
+		{
+			std::lock_guard<std::mutex> lock(m_mtx);
+			if (!m_started) {
+				m_started = true;
+				std::thread([this]() { run(); }).detach();
+			}
+			// Drop stale checkpoints if disk is somehow backed up, never drop final CSV writes
+			if (m_queue.size() >= 8 && job.csvLine.empty()) {
+				return;
+			}
+			m_queue.push_back(std::move(job));
+		}
+		m_cv.notify_one();
+	}
+
+private:
+	void run() {
+		for (;;) {
+			AsyncWriteJob job;
+			{
+				std::unique_lock<std::mutex> lock(m_mtx);
+				m_cv.wait(lock, [this]() { return !m_queue.empty(); });
+				job = std::move(m_queue.front());
+				m_queue.pop_front();
+			}
+			try {
+				std::string fullPath = job.dirStr + "/" + job.fileName;
+				std::string latestPath = job.dirStr + "/latest_level.log";
+				{
+					std::ofstream ofs(fullPath, std::ios::trunc);
+					if (ofs.is_open()) ofs << job.reportText;
+				}
+				{
+					std::ofstream ofs(latestPath, std::ios::trunc);
+					if (ofs.is_open()) ofs << job.reportText;
+				}
+				if (!job.csvLine.empty()) {
+					std::string csvStr = job.dirStr + "/history.csv";
+					bool needHeader = true;
+					{
+						std::ifstream check(csvStr, std::ios::binary | std::ios::ate);
+						if (check.is_open() && check.tellg() > 0) {
+							needHeader = false;
+						}
+					}
+					std::ofstream csv(csvStr, std::ios::app);
+					if (csv.is_open()) {
+						if (needHeader) {
+							csv << "timestamp,level_name,level_id,objects,mode,render_scale,no_glow,no_add,shaders_cfg,particles_cfg,"
+							       "duration_s,max_pct,frames,avg_fps,low1_fps,low01_fps,max_ms,drawscene_ms,upd_ms,vis_ms,batch_ms,shdr_ms,part_ms,post_ms,swap_ms,draws,quads,status\n";
+						}
+						csv << job.csvLine;
+					}
+				}
+			} catch (...) {
+			}
+		}
+	}
+
+	std::mutex m_mtx;
+	std::condition_variable m_cv;
+	std::deque<AsyncWriteJob> m_queue;
+	bool m_started = false;
+};
 
 std::string formatWallTimeNow(bool forFileName) {
 	std::time_t t = std::time(nullptr);
@@ -88,13 +173,15 @@ std::string LevelTelemetry::buildSettingsSummary() const {
 	bool stock = Settings::isStockBypass();
 	return fmt::format(
 		"Mode: {} | RenderScale: {}% | RCAS: {}% | Shaders2.2: {} | Particles: {}% | "
-		"NoGlow: {} | NoAdd: {} | Ring: {} | DirtyRange: {} | GpuInst: {} | "
+		"ForceLDM: {} | NoFade: {} | NoGlow: {} | NoAdd: {} | Ring: {} | DirtyRange: {} | GpuInst: {} | "
 		"BatchFast: {} | HSVCache: {} | CpuMT: {} | Pacer: {}fps",
 		stock ? "STOCK_BYPASS" : "CAPYBARA_ON",
 		Settings::effectiveRenderScale(),
 		Settings::rcasSharpening.load(std::memory_order_relaxed),
 		Settings::effectiveShaderResScale(),
-		Settings::particleScale.load(std::memory_order_relaxed),
+		Settings::effectiveParticleScale(),
+		Settings::useTurboForceLdm() ? "ON" : "OFF",
+		Settings::useTurboNoFade() ? "ON" : "OFF",
 		Settings::useTurboNoGlow() ? "ON" : "OFF",
 		Settings::useTurboNoAdditive() ? "ON" : "OFF",
 		Settings::useGpuRing() ? "ON" : "OFF",
@@ -103,7 +190,7 @@ std::string LevelTelemetry::buildSettingsSummary() const {
 		Settings::useBatchFastDraw() ? "ON" : "OFF",
 		Settings::useHsvCache() ? "ON" : "OFF",
 		Settings::useCpuMultiThread() ? "ON" : "OFF",
-		Settings::obsFramePacerFps.load(std::memory_order_relaxed)
+		Settings::effectivePacerFps()
 	);
 }
 
@@ -391,14 +478,14 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	out.reserve(8192);
 
 	out += fmt::format(
-		"=== Capybara v0.8.2 Automatic Level Telemetry ===\n"
+		"=== Capybara v0.9.0 Automatic Level Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
-		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported) | LDM: {}/{}\n"
+		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported, {} skipped by ForceLDM) | LDM: {}/{}\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"
 		"Device: {} | {} | {} threads | SIMD: {} | Tier: {} | Backend: {}\n"
 		"Settings: {}\n\n",
 		m_startTimestampStr, status, durationSec,
-		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects,
+		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects, m_skippedLdmObjects,
 		m_levelHasLdm ? "avail" : "no", m_levelLdmEnabled ? "ON" : "OFF",
 		m_maxPercent, attemptsUsed, m_practiceMode ? "YES" : "NO", m_frames, m_pausedFrames,
 		hw.gpuRenderer(), hw.glVersion(), hw.cpuThreads(), SimdMath::simdName(), hw.tierName(),
@@ -523,54 +610,41 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		}
 	}
 
-	// Write individual per-level log + latest_level.log
-	auto dirPath = Mod::get()->getConfigDir() / "level_logs";
-	(void)geode::utils::file::createDirectoryAll(dirPath);
-	(void)geode::utils::file::writeString(dirPath / m_logFileName, out);
-	(void)geode::utils::file::writeString(dirPath / "latest_level.log", out);
+	// Enqueue asynchronous background write (ZERO /sdcard/ FUSE stall on main render thread!)
 	m_lastLogPath = m_logPath;
-
+	std::string csvLine;
 	if (appendCsv) {
-		auto csvPath = dirPath / "history.csv";
-		std::string csvStr = csvPath.string();
-		bool needHeader = true;
-		{
-			std::ifstream check(csvStr, std::ios::binary | std::ios::ate);
-			if (check.is_open() && check.tellg() > 0) {
-				needHeader = false;
-			}
-		}
-		std::ofstream csv(csvStr, std::ios::app);
-		if (csv.is_open()) {
-			if (needHeader) {
-				csv << "timestamp,level_name,level_id,objects,mode,render_scale,no_glow,no_add,shaders_cfg,particles_cfg,"
-				       "duration_s,max_pct,frames,avg_fps,low1_fps,low01_fps,max_ms,drawscene_ms,upd_ms,vis_ms,batch_ms,shdr_ms,part_ms,post_ms,swap_ms,draws,quads,status\n";
-			}
-			csv << fmt::format(
-				"\"{}\",\"{}\",{},{},{},{},{},{},{},{},{:.1f},{:.1f},{},{:.1f},{:.1f},{:.1f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.1f},{:.0f},{}\n",
-				m_startTimestampStr, sanitizeFilename(m_levelName), m_levelId, m_loadedObjects,
-				Settings::isStockBypass() ? "STOCK" : "CAPYBARA",
-				Settings::effectiveRenderScale(),
-				Settings::useTurboNoGlow() ? 1 : 0,
-				Settings::useTurboNoAdditive() ? 1 : 0,
-				Settings::effectiveShaderResScale(),
-				Settings::effectiveParticleScale(),
-				durationSec, m_maxPercent, m_frames,
-				avgFps, low1Fps, low01Fps, m_maxFrameMs,
-				avgDrawScene, avgUpd, avgVis, avgBatch, avgShaders, avgPartUpd + avgPartDraw, avgPost, avgSwap,
-				static_cast<double>(m_sumDraws) / dFrames,
-				static_cast<double>(m_sumQuads) / dFrames,
-				status
-			);
-		}
+		csvLine = fmt::format(
+			"\"{}\",\"{}\",{},{},{},{},{},{},{},{},{:.1f},{:.1f},{},{:.1f},{:.1f},{:.1f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.1f},{:.0f},{}\n",
+			m_startTimestampStr, sanitizeFilename(m_levelName), m_levelId, m_loadedObjects,
+			Settings::isStockBypass() ? "STOCK" : "CAPYBARA",
+			Settings::effectiveRenderScale(),
+			Settings::useTurboNoGlow() ? 1 : 0,
+			Settings::useTurboNoAdditive() ? 1 : 0,
+			Settings::effectiveShaderResScale(),
+			Settings::effectiveParticleScale(),
+			durationSec, m_maxPercent, m_frames,
+			avgFps, low1Fps, low01Fps, m_maxFrameMs,
+			avgDrawScene, avgUpd, avgVis, avgBatch, avgShaders, avgPartUpd + avgPartDraw, avgPost, avgSwap,
+			static_cast<double>(m_sumDraws) / dFrames,
+			static_cast<double>(m_sumQuads) / dFrames,
+			status
+		);
 
 		log::info(
-			"[Capybara] Level Log SAVED ({}): '{}' {:.1f}s | Avg {:.1f} FPS | 1%Low {:.1f} | Max {:.1f}ms | Upd {:.2f} Vis {:.2f} Batch {:.2f} Shdr {:.2f} Post {:.2f} Swap {:.2f} | -> {}",
+			"[Capybara] Level Log SAVED ({}): '{}' {:.1f}s | Avg {:.1f} FPS | 1%Low {:.1f} | Max {:.1f}ms | Upd {:.2f} Vis {:.2f} Batch {:.2f} FastX {:.0f}% | -> {}",
 			status, m_levelName, durationSec, avgFps, low1Fps, m_maxFrameMs,
-			avgUpd, avgVis, avgBatch, avgShaders, avgPost, avgSwap,
+			avgUpd, avgVis, avgBatch, fastXRate,
 			m_logFileName
 		);
 	}
+
+	AsyncLogWriter::get().enqueue(AsyncWriteJob{
+		m_logDir,
+		m_logFileName,
+		std::move(out),
+		std::move(csvLine)
+	});
 }
 
 } // namespace capybara

@@ -195,7 +195,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} потоков {} · v0.8.2",
+		"{} · {} · {} потоков {} · v0.9.0",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
@@ -288,16 +288,18 @@ void CapybaraPopup::buildGraphicsTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column: HUD + optional Turbo FPS visual cuts!
-	addToggleRow(page, menu, 24.f, 208.f, "Счетчик и график FPS", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(page, menu, 24.f, 182.f, "Компактный счетчик", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
-	addToggleRow(page, menu, 24.f, 156.f, "Убрать свечение (+FPS)", Settings::turboNoGlow.load(), menu_selector(CapybaraPopup::onToggleTurboNoGlow), 23);
-	addToggleRow(page, menu, 24.f, 130.f, "Убрать наложения (++FPS)", Settings::turboNoAdditive.load(), menu_selector(CapybaraPopup::onToggleTurboNoAdditive), 24);
-	addToggleRow(page, menu, 24.f, 104.f, "Скрыть кнопки в меню", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
+	// Left column: HUD + optional Turbo CPU/GPU visual cuts!
+	addToggleRow(page, menu, 24.f, 214.f, "Force LDM (без HD-декора)", Settings::turboForceLdm.load(), menu_selector(CapybaraPopup::onToggleTurboForceLdm), 27);
+	addToggleRow(page, menu, 24.f, 193.f, "Без эффектов появления", Settings::turboNoFade.load(), menu_selector(CapybaraPopup::onToggleTurboNoFade), 28);
+	addToggleRow(page, menu, 24.f, 172.f, "Убрать свечение (+FPS)", Settings::turboNoGlow.load(), menu_selector(CapybaraPopup::onToggleTurboNoGlow), 23);
+	addToggleRow(page, menu, 24.f, 151.f, "Убрать наложения (экстр.)", Settings::turboNoAdditive.load(), menu_selector(CapybaraPopup::onToggleTurboNoAdditive), 24);
+	addToggleRow(page, menu, 24.f, 130.f, "Счетчик и график FPS", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 24.f, 109.f, "Компактный счетчик", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	addToggleRow(page, menu, 24.f,  88.f, "Скрыть кнопки в меню", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
 
-	auto* resetNode = createRuButton("Сбросить всё", 126.f, 22.f, "GJ_button_06.png", 10.f);
+	auto* resetNode = createRuButton("Сбросить всё", 126.f, 21.f, "GJ_button_06.png", 9.8f);
 	auto* resetBtn = CCMenuItemSpriteExtra::create(resetNode, this, menu_selector(CapybaraPopup::onResetDefaults));
-	resetBtn->setPosition({ 114.f, 70.f });
+	resetBtn->setPosition({ 114.f, 62.f });
 	menu->addChild(resetBtn);
 
 	// Right column: 5 direct FPS & visual quality controls
@@ -450,6 +452,8 @@ void CapybaraPopup::onTabBtn(CCObject* sender) {
 
 void CapybaraPopup::onPresetAuto(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, false);
+	Settings::setBool("turbo-no-fade", Settings::turboNoFade, false);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, false);
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
 	Settings::setInt("render-scale", Settings::renderScale, 100, 50, 100);
@@ -469,6 +473,8 @@ void CapybaraPopup::onPresetAuto(CCObject*) {
 
 void CapybaraPopup::onPresetSport(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, false);
+	Settings::setBool("turbo-no-fade", Settings::turboNoFade, true);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
 	Settings::setInt("render-scale", Settings::renderScale, 75, 50, 100);
@@ -479,31 +485,34 @@ void CapybaraPopup::onPresetSport(CCObject*) {
 
 	showRuInfoPopup(
 		"Режим: Спорт (+FPS)",
-		"Отличный баланс для стабильных FPS!\n\n"
+		"Отличный баланс для стабильных FPS и боссов!\n\n"
 		"• Масштаб рендера: 75% + резкость RCAS\n"
 		"• Шейдеры 2.2: 50% · Частицы: 50%\n"
-		"• Отключено свечение (Glow)\n"
-		"Блоки и геймплей остаются четкими!"
+		"• Без свечения и эффектов появления (+CPU)\n"
+		"Лазеры и атаки боссов 100% видны!"
 	);
 }
 
 void CapybaraPopup::onPresetMaxFps(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, true);
+	Settings::setBool("turbo-no-fade", Settings::turboNoFade, true);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
-	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, true);
+	// NEVER hide Additive Blending automatically so bossfight lasers & warnings stay 100% readable!
+	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
 	Settings::setInt("render-scale", Settings::renderScale, 60, 50, 100);
-	Settings::setInt("shader-res-scale", Settings::shaderResScale, -1, -1, 100);
+	Settings::setInt("shader-res-scale", Settings::shaderResScale, 50, -1, 100);
 	Settings::setInt("particle-scale", Settings::particleScale, 25, 0, 100);
 	Settings::setInt("rcas-sharpening", Settings::rcasSharpening, 25, 0, 100);
 	reopenCurrentTab();
 
 	showRuInfoPopup(
 		"Режим: МАКС FPS (+++)",
-		"Выжимаем максимум кадров из железа!\n\n"
-		"• Масштаб рендера: 60% + резкость RCAS\n"
-		"• Шейдеры 2.2: Выкл · Частицы: 25%\n"
-		"• Убрано свечение (Glow) и наложения\n"
-		"Для ровной линии FPS поставь Стабилизатор 60/90!"
+		"Максимум FPS БЕЗ слепых боссфайтов!\n\n"
+		"• Force LDM (без HD-декора) + Без эффектов (+CPU)\n"
+		"• Масштаб рендера: 60% · Шейдеры: 50% · Частицы: 25%\n"
+		"• Убрано свечение, но наложения/лазеры боссов ВИДНЫ!\n"
+		"Перезайди в уровень, чтобы Force LDM применился."
 	);
 }
 
@@ -560,6 +569,16 @@ void CapybaraPopup::onToggleTurboNoGlow(CCObject* sender) {
 void CapybaraPopup::onToggleTurboNoAdditive(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleTurboForceLdm(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleTurboNoFade(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("turbo-no-fade", Settings::turboNoFade, !t->isToggled());
 }
 
 void CapybaraPopup::onToggleStockBypass(CCObject* sender) {
@@ -719,8 +738,8 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 			desc = "Мгновенно отключает 9 слоев свечения (Glow)\nвнутри уровня. Срезает нагрузку на видеокарту\nв 2-4 раза! Блоки и шипы остаются четкими.";
 			break;
 		case 24:
-			title = "Убрать наложения (++FPS)";
-			desc = "Отключает тяжелые полупрозрачные слои\n(Additive Blending) внутри уровня.\nДает огромный прирост FPS на монстр-уровнях!";
+			title = "Убрать наложения (экстрим)";
+			desc = "Отключает полупрозрачные слои Additive Blending.\nВНИМАНИЕ: в некоторых боссфайтах (как Bussin)\nлазеры и атаки боссов нарисованы на этих слоях!\nЛучше использовать Force LDM и Без свечения.";
 			break;
 		case 25:
 			title = "Масштаб рендера (FSR)";
@@ -729,6 +748,14 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 		case 26:
 			title = "Сток-режим (тест без мода)";
 			desc = "Временно отключает ВСЕ оптимизации Capybara,\nоставляя только авто-сбор логов прохождения.\nПройди один уровень со Сток-режимом и без него,\nчтобы честно сравнить реальные FPS и фризы!";
+			break;
+		case 27:
+			title = "Force LDM (без HD-декора)";
+			desc = "При загрузке уровня пропускает чистый High-Detail\nдекор (НИКОГДА не трогает триггеры, блоки, шипы,\nпорталы и атаки боссов!). Сильно разгружает CPU\nв MoveActions и Visibility! Перезайди в уровень.";
+			break;
+		case 28:
+			title = "Без эффектов появления (+CPU)";
+			desc = "Включает DontFade и DontEnter при загрузке уровня.\nУбирает тяжелый обсчет плавного появления блоков\nпо краям экрана в updateVisibility! Геймплей и\nбоссфайты остаются на 100% читаемыми.";
 			break;
 		default:
 			desc = "Capybara — оптимизация и графика для GD.";

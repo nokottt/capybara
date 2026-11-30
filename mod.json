@@ -6,7 +6,7 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.8.2",
+	"version": "v0.9.0",
 	"developer": "nokottt",
 	"description": "Universal Win64 + Android64 Hybrid CPU+GPU optimizer, FSR Render Scaler, Turbo FPS Visual Trim, OBS Frame Pacer & benchmark suite for Geometry Dash.",
 	"resources": {
@@ -119,7 +119,19 @@
 		"turbo-no-additive": {
 			"type": "bool",
 			"name": "Turbo FPS: Disable Additive Blending Layers",
-			"description": "Optional ultra visual trim: skips heavy additive blending decoration batches inside PlayLayer for maximum FPS & stability.",
+			"description": "Optional ultra visual trim: skips additive blending batches inside PlayLayer. Warning: may hide bossfight lasers/attacks built on blending channels!",
+			"default": false
+		},
+		"turbo-force-ldm": {
+			"type": "bool",
+			"name": "Turbo CPU: Force LDM (Skip High-Detail Deco)",
+			"description": "Skips pure High-Detail visual decoration at level load (never touches triggers, hitboxes, spikes, portals or group parents). Cuts GameUpdate & Visibility CPU load!",
+			"default": false
+		},
+		"turbo-no-fade": {
+			"type": "bool",
+			"name": "Turbo CPU: Disable Edge Fade & Enter Effects",
+			"description": "Sets DontFade & DontEnter on level objects at load, cutting PlayLayer::updateVisibility CPU cost with 100% readable gameplay.",
 			"default": false
 		},
 		"render-scale": {
