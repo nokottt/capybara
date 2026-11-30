@@ -9,7 +9,7 @@
 *Без урезания графики (0% LDM) · Без влияния на физику и хитбоксы · Авто-подстройка под любое железо*
 
 [![Build Status](https://github.com/nokottt/capybara/actions/workflows/build.yml/badge.svg)](https://github.com/nokottt/capybara/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-v0.9.0_CPU_Surgery_%2B_Async-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
+[![Version](https://img.shields.io/badge/version-v0.9.1_Native_LDM_%2B_Fix-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
 [![Geometry Dash](https://img.shields.io/badge/Geometry_Dash-2.2091-1f6feb?style=flat-square)](https://store.steampowered.com/app/322170/Geometry_Dash/)
 [![Geode SDK](https://img.shields.io/badge/Geode_SDK-v6.1.0-a371f7?style=flat-square)](https://geode-sdk.org/)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#сборка-из-исходников)
@@ -161,7 +161,8 @@ cmake --build build --config Release
 - [x] **v0.8.0** — **FSR Render Scaler & Turbo FPS**: FBO масштабирование разрешения рендера (`50%–100%`) с однопроходным апскейлом **FidelityFX RCAS**, опциональные Turbo FPS рычаги (`Disable Glow Layers`, `No Additive Blend`, `2.2 Shaders: Off`, `Particles: 0%`), русский интерфейс (BMFont с кириллицей) и **`90 FPS` Frame Pacer**.
 - [x] **v0.8.1** — **FSR Viewport/Scissor Fix & Mobile Stability Audit**: исправлено масштабирование `glViewport` / `glScissor` внутри FSR FBO + перенос апскейла перед `swapBuffers()` (0 кадров задержки), отключён Adreno VBO orphaning (`360 MB/s` ION-статтеры) и Android big.LITTLE spin-wait фризы, добавлен безопасный inline Zero-Alpha/Hidden Cull в `EngineSurgery`.
 - [x] **v0.8.2** — **Automatic Per-Level Telemetry & Adreno GLES3 Cleanup**: автоматическое логирование прохождения каждого уровня (`level_logs/*.log`, `latest_level.log`, `history.csv`) с 5-секундным таймлайном, топ-12 самых жёстких фризов и полным бюджетом каждого кадра (`DrawScene` / `Update` / `Vis` / `Batch` / `Shaders` / `Post` / `Swap`), режим `Stock Bypass` для честного сравнения, `glInvalidateFramebuffer` на FSR FBO и 512KB unsynchronized ring в `GpuInstancer`.
-- [x] **v0.9.0** — **Real CPU `GameUpdate` Surgery, Fixed FastTransforms & Bossfight-Safe `МАКС FPS`**: исправлен `tryFastLeafTransform` (убран ложный отсев `m_bPositionDirty` + добавлен быстрый обсчёт 2D-повёрнутых спрайтов, `FastTransforms: 0% -> 70-90%`), расширен `ColorCache` до `4096` слотов, добавлены load-time CPU-оптимизации в `PlayLayer::addObject` (`Force LDM`, `NoGlow` на загрузке, `DontFade/DontEnter`), асинхронный фоновый писатель логов (убран `25-40ms` фриз на `15.0s`), и безопасный для боссфайтов пресет `МАКС FPS` (аддитивные лазеры/атаки боссов и 50% шейдеры остаются видимыми!).
+- [x] **v0.9.0** — **Real CPU `GameUpdate` Surgery, Fixed FastTransforms & Bossfight-Safe `МАКС FPS`**: исправлен `tryFastLeafTransform`, расширен `ColorCache` до `4096` слотов, добавлены load-time CPU-оптимизации, асинхронный фоновый писатель логов, и безопасный для боссфайтов пресет `МАКС FPS`.
+- [x] **v0.9.1** — **Hotfix Static-Batch VBO Upload Bug, Native RobTop Force LDM & 120Hz Pacer Guard**: убран ложный `atlas->m_bDirty` на неподвижных спрайтах с `m_bPositionDirty` (устранявший `BatchDraw` x2 и спираль замедления `dt`), подключён нативный `m_lowDetailModeToggled` в `PlayLayer::init → setupHasCompleted` для `Force LDM`, отключён `NoFade` в пресетах и заблокирован конфликтный `Pacer >= 120` на Android VSync.
 
 ---
 

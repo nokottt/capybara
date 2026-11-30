@@ -40,7 +40,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.9.0 Universal CPU+GPU Hybrid & Async Telemetry initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.9.1 Universal CPU+GPU Hybrid & Async Telemetry initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -408,8 +408,21 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(CapybaraPlayLayer, PlayLayer) {
+	struct Fields {
+		bool forcedNativeLdm = false;
+		bool origLdmToggled = false;
+	};
+
 	bool init(GJGameLevel* level, bool dontCreateObjects) {
 		LevelTelemetry::get().resetLoadCounters();
+		m_fields->forcedNativeLdm = false;
+		if (level && Settings::useTurboForceLdm()) {
+			m_fields->origLdmToggled = level->m_lowDetailModeToggled;
+			if (!level->m_lowDetailModeToggled) {
+				level->m_lowDetailModeToggled = true;
+				m_fields->forcedNativeLdm = true;
+			}
+		}
 		return PlayLayer::init(level, dontCreateObjects);
 	}
 
@@ -444,6 +457,11 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 
 	void setupHasCompleted() {
 		PlayLayer::setupHasCompleted();
+		// Restore original level LDM flag now that object creation has finished (never mutates user's save!)
+		if (m_fields->forcedNativeLdm && m_level) {
+			m_level->m_lowDetailModeToggled = m_fields->origLdmToggled;
+			m_fields->forcedNativeLdm = false;
+		}
 		// Pre-warm all GPU/CPU hybrid pipelines before frame 1 to prevent initial stutters!
 		HardwareRouter::get().detectGL();
 		GLAccelerator::get().ensureInitialized();
@@ -467,6 +485,10 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 	}
 
 	void onQuit() {
+		if (m_fields->forcedNativeLdm && m_level) {
+			m_level->m_lowDetailModeToggled = m_fields->origLdmToggled;
+			m_fields->forcedNativeLdm = false;
+		}
 		LevelTelemetry::get().endLevel("quit");
 		BenchmarkManager::get().abortLevelBenchmark();
 		Profiler::get().detachOverlay();

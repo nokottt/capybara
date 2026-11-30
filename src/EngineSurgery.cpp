@@ -55,7 +55,9 @@ inline bool tryCullInvisibleLeaf(CCSprite* sp, ccV3F_C4B_T2F_Quad const* atlasQu
 // Any sprite with skew, separate rotX/rotY, children, vertex-mod, RobTop 2.2 extra offsets, or hidden/waking state
 // falls back cleanly to vanilla CCSprite::updateTransform() on the main thread.
 inline bool tryFastLeafTransform(CCSprite* sp, ccV3F_C4B_T2F_Quad* atlasQuads, unsigned int atlasCap) {
-	if (sp->m_bHasChildren || sp->m_bUseVertexMod || sp->m_bAdditionalTransformDirty) {
+	// CRITICAL: Only transform sprites that Cocos2d-x itself marked dirty (m_bDirty == true)!
+	// Never touch clean sprites (even if m_bPositionDirty/m_bTransformDirty is set) or we'd force full VBO uploads!
+	if (!sp->m_bDirty || sp->m_bHasChildren || sp->m_bUseVertexMod || sp->m_bAdditionalTransformDirty) {
 		return false;
 	}
 	if (!sp->m_bVisible || sp->m_bDontDraw || sp->m_bShouldBeHidden || sp->m_bIgnoreAnchorPointForPosition) {
@@ -229,8 +231,7 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 				if (!sp) {
 					continue;
 				}
-				if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren ||
-				    sp->m_bTransformDirty || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
+				if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren) {
 					if (tryCullInvisibleLeaf(sp, atlasQuads, atlasCap)) {
 						continue;
 					}
@@ -281,8 +282,7 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 			if (!sp) {
 				continue;
 			}
-			if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren ||
-			    sp->m_bTransformDirty || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
+			if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren) {
 				if (tryCullInvisibleLeaf(sp, atlasQuads, atlasCap)) {
 					skipped++;
 					continue;

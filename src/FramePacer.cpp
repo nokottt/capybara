@@ -102,6 +102,12 @@ void FramePacer::paceFrame() {
 	const bool benchmarking = BenchmarkManager::get().isBusy();
 
 	int targetFps = Settings::effectivePacerFps();
+#ifdef GEODE_IS_ANDROID
+	// On Android (typically 60/90/120Hz VSync), pacing above 115 FPS sleeps right before VSync and causes missed frames!
+	if (targetFps >= 120) {
+		targetFps = 0;
+	}
+#endif
 	m_bgThrottled = false;
 
 	if (!benchmarking && Settings::useBgDynamicFps() && !isGameWindowFocused()) {

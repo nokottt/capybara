@@ -478,7 +478,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	out.reserve(8192);
 
 	out += fmt::format(
-		"=== Capybara v0.9.0 Automatic Level Telemetry ===\n"
+		"=== Capybara v0.9.1 Automatic Level Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
 		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported, {} skipped by ForceLDM) | LDM: {}/{}\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"

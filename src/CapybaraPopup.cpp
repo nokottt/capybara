@@ -195,7 +195,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} потоков {} · v0.9.0",
+		"{} · {} · {} потоков {} · v0.9.1",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
@@ -458,6 +458,11 @@ void CapybaraPopup::onPresetAuto(CCObject*) {
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
 	Settings::setInt("render-scale", Settings::renderScale, 100, 50, 100);
 	Settings::setInt("particle-scale", Settings::particleScale, 100, 0, 100);
+#ifdef GEODE_IS_ANDROID
+	if (Settings::obsFramePacerFps.load(std::memory_order_relaxed) >= 120) {
+		Settings::setInt("obs-frame-pacer", Settings::obsFramePacerFps, 0, 0, 240);
+	}
+#endif
 	reopenCurrentTab();
 
 	auto& hw = HardwareRouter::get();
@@ -474,13 +479,18 @@ void CapybaraPopup::onPresetAuto(CCObject*) {
 void CapybaraPopup::onPresetSport(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
 	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, false);
-	Settings::setBool("turbo-no-fade", Settings::turboNoFade, true);
+	Settings::setBool("turbo-no-fade", Settings::turboNoFade, false);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
 	Settings::setInt("render-scale", Settings::renderScale, 75, 50, 100);
 	Settings::setInt("shader-res-scale", Settings::shaderResScale, 50, -1, 100);
 	Settings::setInt("particle-scale", Settings::particleScale, 50, 0, 100);
 	Settings::setInt("rcas-sharpening", Settings::rcasSharpening, 25, 0, 100);
+#ifdef GEODE_IS_ANDROID
+	if (Settings::obsFramePacerFps.load(std::memory_order_relaxed) >= 120) {
+		Settings::setInt("obs-frame-pacer", Settings::obsFramePacerFps, 0, 0, 240);
+	}
+#endif
 	reopenCurrentTab();
 
 	showRuInfoPopup(
@@ -488,7 +498,7 @@ void CapybaraPopup::onPresetSport(CCObject*) {
 		"Отличный баланс для стабильных FPS и боссов!\n\n"
 		"• Масштаб рендера: 75% + резкость RCAS\n"
 		"• Шейдеры 2.2: 50% · Частицы: 50%\n"
-		"• Без свечения и эффектов появления (+CPU)\n"
+		"• Убрано свечение (Glow)\n"
 		"Лазеры и атаки боссов 100% видны!"
 	);
 }
@@ -496,7 +506,7 @@ void CapybaraPopup::onPresetSport(CCObject*) {
 void CapybaraPopup::onPresetMaxFps(CCObject*) {
 	HardwareRouter::get().applyAutoTune();
 	Settings::setBool("turbo-force-ldm", Settings::turboForceLdm, true);
-	Settings::setBool("turbo-no-fade", Settings::turboNoFade, true);
+	Settings::setBool("turbo-no-fade", Settings::turboNoFade, false);
 	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
 	// NEVER hide Additive Blending automatically so bossfight lasers & warnings stay 100% readable!
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
@@ -504,15 +514,20 @@ void CapybaraPopup::onPresetMaxFps(CCObject*) {
 	Settings::setInt("shader-res-scale", Settings::shaderResScale, 50, -1, 100);
 	Settings::setInt("particle-scale", Settings::particleScale, 25, 0, 100);
 	Settings::setInt("rcas-sharpening", Settings::rcasSharpening, 25, 0, 100);
+#ifdef GEODE_IS_ANDROID
+	if (Settings::obsFramePacerFps.load(std::memory_order_relaxed) >= 120) {
+		Settings::setInt("obs-frame-pacer", Settings::obsFramePacerFps, 0, 0, 240);
+	}
+#endif
 	reopenCurrentTab();
 
 	showRuInfoPopup(
 		"Режим: МАКС FPS (+++)",
 		"Максимум FPS БЕЗ слепых боссфайтов!\n\n"
-		"• Force LDM (без HD-декора) + Без эффектов (+CPU)\n"
+		"• Нативный Force LDM (без HD-декора на CPU!)\n"
 		"• Масштаб рендера: 60% · Шейдеры: 50% · Частицы: 25%\n"
 		"• Убрано свечение, но наложения/лазеры боссов ВИДНЫ!\n"
-		"Перезайди в уровень, чтобы Force LDM применился."
+		"ВАЖНО: выйди и зайди в уровень заново для Force LDM!"
 	);
 }
 
