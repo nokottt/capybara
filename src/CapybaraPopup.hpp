@@ -44,6 +44,7 @@ private:
 	void onToggleParticleCull(cocos2d::CCObject* sender);
 	void onToggleSimd(cocos2d::CCObject* sender);
 	void onToggleBgDynamicFps(cocos2d::CCObject* sender);
+	void onToggleHideButtons(cocos2d::CCObject* sender);
 	void onToggleProfiler(cocos2d::CCObject* sender);
 	void onToggleCompact(cocos2d::CCObject* sender);
 	void onCycleShaderRes(cocos2d::CCObject* sender);

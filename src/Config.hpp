@@ -21,6 +21,7 @@ struct Settings {
 	inline static std::atomic<bool> particleCull{true};
 	inline static std::atomic<bool> simdParticles{true};
 	inline static std::atomic<bool> bgDynamicFps{true};
+	inline static std::atomic<bool> hideMenuButtons{false};
 
 	inline static std::atomic<int> shaderResScale{100};
 	inline static std::atomic<int> obsFramePacerFps{0};
@@ -84,6 +85,7 @@ struct Settings {
 		particleCull.store(mod->getSettingValue<bool>("particle-cull"), std::memory_order_relaxed);
 		simdParticles.store(mod->getSettingValue<bool>("simd-particles"), std::memory_order_relaxed);
 		bgDynamicFps.store(mod->getSettingValue<bool>("bg-dynamic-fps"), std::memory_order_relaxed);
+		hideMenuButtons.store(mod->getSettingValue<bool>("hide-menu-buttons"), std::memory_order_relaxed);
 		shaderResScale.store(
 			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("shader-res-scale"), 0, 100)),
 			std::memory_order_relaxed
@@ -122,6 +124,7 @@ struct Settings {
 		geode::listenForSettingChanges<bool>("particle-cull", [](bool v) { particleCull.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("simd-particles", [](bool v) { simdParticles.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("bg-dynamic-fps", [](bool v) { bgDynamicFps.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("hide-menu-buttons", [](bool v) { hideMenuButtons.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<int64_t>("shader-res-scale", [](int64_t v) {
 			shaderResScale.store(static_cast<int>(std::clamp<int64_t>(v, 0, 100)), std::memory_order_relaxed);
 		});
@@ -164,6 +167,7 @@ struct Settings {
 		setBool("particle-cull", particleCull, true);
 		setBool("simd-particles", simdParticles, true);
 		setBool("bg-dynamic-fps", bgDynamicFps, true);
+		setBool("hide-menu-buttons", hideMenuButtons, false);
 		setInt("shader-res-scale", shaderResScale, 100, 0, 100);
 		setInt("obs-frame-pacer", obsFramePacerFps, 0, 0, 240);
 		setInt("particle-scale", particleScale, 100, 25, 100);

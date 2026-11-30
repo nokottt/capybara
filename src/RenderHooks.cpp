@@ -37,26 +37,77 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.6.1 Full-Throttle Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.6.2 Full-Throttle Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
+namespace {
+// Creates a native Geometry Dash circular badge with the Capybara icon crisply fitted inside
+CCNode* createCapybaraCircleSprite(CircleBaseSize size, float extraScale = 1.0f) {
+	CCSprite* icon = CCSprite::create("capybara_icon.png"_spr);
+	if (!icon) {
+		icon = CCSprite::createWithSpriteFrameName("capybara_icon.png"_spr);
+	}
+	if (!icon) {
+		icon = CCSprite::createWithSpriteFrameName("GJ_optionsBtn02_001.png");
+	}
+	auto* circle = CircleButtonSprite::create(icon, CircleBaseColor::DarkAqua, size);
+	if (circle && icon) {
+		auto maxSz = circle->getMaxTopSize();
+		auto iconSz = icon->getContentSize();
+		if (iconSz.width > 1.f && iconSz.height > 1.f) {
+			float fit = std::min((maxSz.width * 0.90f) / iconSz.width, (maxSz.height * 0.90f) / iconSz.height);
+			icon->setScale(fit);
+		}
+		if (extraScale != 1.0f) {
+			circle->setScale(extraScale);
+		}
+	}
+	return circle;
+}
+
+bool tryAttachToNamedMenu(CCNode* root, char const* menuId, CCMenuItemSpriteExtra* btn) {
+	if (!root || !menuId || !btn) {
+		return false;
+	}
+	if (auto* target = root->getChildByID(menuId)) {
+		target->addChild(btn);
+		target->updateLayout();
+		return true;
+	}
+	return false;
+}
+} // namespace
+
 // =====================================================================
-// 1. UI Entry Points: Main Menu, Options, Pause Menu + F8/F9/F10 Keys
+// 1. UI Entry Points: Native Circular Capybara Icon + F8/F9/F10 Keys
 // =====================================================================
 class $modify(CapybaraMenuLayer, MenuLayer) {
 	bool init() {
 		if (!MenuLayer::init()) {
 			return false;
 		}
+		if (Settings::hideMenuButtons.load(std::memory_order_relaxed)) {
+			return true;
+		}
 
-		auto* btnSpr = ButtonSprite::create("Capybara", 64, true, "goldFont.fnt", "GJ_button_01.png", 24.f, 0.55f);
+		auto* btnSpr = createCapybaraCircleSprite(CircleBaseSize::MediumAlt);
 		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(CapybaraMenuLayer::onCapybaraBtn));
 		btn->setID("capybara-menu-btn"_spr);
 
+		// Prefer Geode's standard bottom-menu (next to Geode / Achievements / Options) or right-side-menu
+		if (tryAttachToNamedMenu(this, "bottom-menu", btn)) {
+			return true;
+		}
+		if (tryAttachToNamedMenu(this, "right-side-menu", btn)) {
+			return true;
+		}
+
+		// Clean fallback without node-ids: neat small icon in bottom-right clear area (never overlaps username!)
+		btnSpr->setScale(0.82f);
 		auto winSize = CCDirector::sharedDirector()->getWinSize();
 		auto* menu = CCMenu::create();
 		menu->setID("capybara-menu"_spr);
-		menu->setPosition({ 48.f, winSize.height - 24.f });
+		menu->setPosition({ winSize.width - 30.f, 82.f });
 		menu->addChild(btn);
 		this->addChild(menu, 100);
 
@@ -71,21 +122,28 @@ class $modify(CapybaraMenuLayer, MenuLayer) {
 class $modify(CapybaraOptionsLayer, OptionsLayer) {
 	void customSetup() {
 		OptionsLayer::customSetup();
+		if (Settings::hideMenuButtons.load(std::memory_order_relaxed)) {
+			return;
+		}
 
-		auto* btnSpr = ButtonSprite::create("Capybara", 74, true, "goldFont.fnt", "GJ_button_01.png", 26.f, 0.58f);
+		auto* btnSpr = createCapybaraCircleSprite(CircleBaseSize::Medium, 0.85f);
 		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(CapybaraOptionsLayer::onCapybaraBtn));
 		btn->setID("capybara-options-btn"_spr);
 
+		CCNode* host = m_mainLayer ? static_cast<CCNode*>(m_mainLayer) : static_cast<CCNode*>(this);
+		if (tryAttachToNamedMenu(host, "bottom-menu", btn) ||
+		    tryAttachToNamedMenu(host, "left-menu", btn) ||
+		    tryAttachToNamedMenu(host, "right-menu", btn)) {
+			return;
+		}
+
+		// Clean fallback: tucked neatly at the bottom-right edge of the Options dialog frame
 		auto winSize = CCDirector::sharedDirector()->getWinSize();
 		auto* menu = CCMenu::create();
 		menu->setID("capybara-options-menu"_spr);
-		menu->setPosition({ winSize.width - 56.f, 28.f });
+		menu->setPosition({ winSize.width * 0.5f + 178.f, winSize.height * 0.5f - 106.f });
 		menu->addChild(btn);
-		if (m_mainLayer) {
-			m_mainLayer->addChild(menu, 100);
-		} else {
-			this->addChild(menu, 100);
-		}
+		host->addChild(menu, 100);
 	}
 
 	void onCapybaraBtn(CCObject*) {
@@ -96,15 +154,24 @@ class $modify(CapybaraOptionsLayer, OptionsLayer) {
 class $modify(CapybaraPauseLayer, PauseLayer) {
 	void customSetup() {
 		PauseLayer::customSetup();
+		if (Settings::hideMenuButtons.load(std::memory_order_relaxed)) {
+			return;
+		}
 
-		auto* btnSpr = ButtonSprite::create("Capybara", 68, true, "goldFont.fnt", "GJ_button_01.png", 24.f, 0.55f);
+		auto* btnSpr = createCapybaraCircleSprite(CircleBaseSize::Small, 0.85f);
 		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(CapybaraPauseLayer::onCapybaraBtn));
 		btn->setID("capybara-pause-btn"_spr);
 
-		auto winSize = CCDirector::sharedDirector()->getWinSize();
+		// Standard Geode mod icon slot in PauseLayer
+		if (tryAttachToNamedMenu(this, "left-button-menu", btn) ||
+		    tryAttachToNamedMenu(this, "right-button-menu", btn)) {
+			return;
+		}
+
+		// Clean fallback: bottom-left corner clear of sliders and gameplay buttons
 		auto* menu = CCMenu::create();
 		menu->setID("capybara-pause-menu"_spr);
-		menu->setPosition({ winSize.width - 52.f, 26.f });
+		menu->setPosition({ 34.f, 34.f });
 		menu->addChild(btn);
 		this->addChild(menu, 100);
 	}

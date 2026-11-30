@@ -92,7 +92,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} | {} | {}W {} | v0.6.1",
+		"{} | {} | {}W {} | v0.6.2",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
@@ -173,15 +173,16 @@ void CapybaraPopup::buildGraphicsTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column: Profiler, SIMD, Idle & Reset
-	addToggleRow(page, menu, 24.f, 204.f, "Profiler & Graph [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(page, menu, 24.f, 174.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
-	addToggleRow(page, menu, 24.f, 144.f, "AVX2 / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
-	addToggleRow(page, menu, 24.f, 114.f, "Background 30 FPS", Settings::bgDynamicFps.load(), menu_selector(CapybaraPopup::onToggleBgDynamicFps), 17);
+	// Left column: Profiler, SIMD, Idle, Menu Buttons & Reset
+	addToggleRow(page, menu, 24.f, 206.f, "Profiler & Graph [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 24.f, 180.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	addToggleRow(page, menu, 24.f, 154.f, "AVX2 / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
+	addToggleRow(page, menu, 24.f, 128.f, "Background 30 FPS", Settings::bgDynamicFps.load(), menu_selector(CapybaraPopup::onToggleBgDynamicFps), 17);
+	addToggleRow(page, menu, 24.f, 102.f, "Hide Menu Buttons", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
 
-	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 22.f, 0.46f);
+	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 20.f, 0.44f);
 	auto* resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CapybaraPopup::onResetDefaults));
-	resetBtn->setPosition({ 114.f, 72.f });
+	resetBtn->setPosition({ 114.f, 70.f });
 	menu->addChild(resetBtn);
 
 	// Right column: 2.2 Shader Res + OBS Frame Pacer + Graphics Controls
@@ -364,6 +365,11 @@ void CapybaraPopup::onToggleBgDynamicFps(CCObject* sender) {
 	Settings::setBool("bg-dynamic-fps", Settings::bgDynamicFps, !t->isToggled());
 }
 
+void CapybaraPopup::onToggleHideButtons(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("hide-menu-buttons", Settings::hideMenuButtons, !t->isToggled());
+}
+
 void CapybaraPopup::onToggleProfiler(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("profiler-overlay", Settings::profilerOverlay, !t->isToggled());
@@ -536,6 +542,10 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 		case 21:
 			title = "2.2 ShaderLayer Resolution";
 			desc = "GD 2.2 natively renders shader triggers at <cr>2608x2608</c> on High. <cg>Native (100%)</c> caps it to your real screen resolution (<cg>0% quality loss</c>, ~30-60% less GPU shader load). Takes effect on next level enter.";
+			break;
+		case 22:
+			title = "Hide Menu Buttons";
+			desc = "Hides the circular Capybara icon from Main Menu, Options, and Pause menus for a 100% vanilla UI. You can still open Capybara anytime with <cg>F9</c>!";
 			break;
 		default:
 			desc = "Capybara Full-Throttle Hybrid Performance, Graphics & OBS Suite.";

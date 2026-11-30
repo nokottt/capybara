@@ -6,9 +6,14 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.6.1",
+	"version": "v0.6.2",
 	"developer": "nokottt",
 	"description": "Universal zero-LDM Full-Throttle Hybrid CPU+GPU optimizer, OBS Frame Pacer, graphics & benchmark suite for Geometry Dash: 2.2 ShaderLayer Native Res Fix, Dirty-Range Atlas Upload, Parallel 6-Core Fast Transforms, HSV Color L1-Cache, GL3.3+ GPU Instanced Particles, GL4.4 Persistent Ring + AVX2, FidelityFX RCAS, frametime graph (F8), UI (F9), and benchmarks (F10).",
+	"resources": {
+		"files": [
+			"resources/capybara_icon.png"
+		]
+	},
 	"links": {
 		"source": "https://github.com/nokottt/capybara"
 	},
@@ -96,6 +101,12 @@
 			"name": "Background Idle Throttle (30 FPS)",
 			"description": "Automatically lowers FPS to 30 while the Geometry Dash window is unfocused (disabled during benchmarks).",
 			"default": true
+		},
+		"hide-menu-buttons": {
+			"type": "bool",
+			"name": "Hide Menu Buttons (F9 Only)",
+			"description": "Hide Capybara icon buttons from Main Menu, Options, and Pause menus (still accessible anytime via F9 or Geode mod settings).",
+			"default": false
 		},
 		"shader-res-scale": {
 			"type": "int",
