@@ -191,7 +191,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} · v1.1.0",
+		"{} · {} · {} · v1.2.0",
 		gpu, hw.tierName(), DesktopGLRingModule::get().backendName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
@@ -262,23 +262,23 @@ void CapybaraPopup::buildModesTab(CCNode* page) {
 	menu->addChild(b3);
 
 	// Left column: Real, proven optimizations only
-	addToggleRow(page, menu, 24.f, 160.f, "Пропуск пустых батчей", Settings::batchFastPath.load(), menu_selector(CapybaraPopup::onToggleBatchFastPath), 1);
-	addToggleRow(page, menu, 24.f, 134.f, "Очистка спящих частиц", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 2);
-	addToggleRow(page, menu, 24.f, 108.f, "Убрать свечение (+FPS)", Settings::turboNoGlow.load(), menu_selector(CapybaraPopup::onToggleTurboNoGlow), 3);
-	addToggleRow(page, menu, 24.f,  82.f, "Force LDM (нативный)", Settings::turboForceLdm.load(), menu_selector(CapybaraPopup::onToggleTurboForceLdm), 4);
+	addToggleRow(page, menu, 24.f, 166.f, "240Hz батчинг декора", Settings::substepDecoOpt.load(), menu_selector(CapybaraPopup::onToggleSubstepDecoOpt), 16);
+	addToggleRow(page, menu, 24.f, 144.f, "Пропуск пустых батчей", Settings::batchFastPath.load(), menu_selector(CapybaraPopup::onToggleBatchFastPath), 1);
+	addToggleRow(page, menu, 24.f, 122.f, "Очистка спящих частиц", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 2);
+	addToggleRow(page, menu, 24.f, 100.f, "Убрать свечение (+FPS)", Settings::turboNoGlow.load(), menu_selector(CapybaraPopup::onToggleTurboNoGlow), 3);
+	addToggleRow(page, menu, 24.f,  78.f, "Force LDM (нативный)", Settings::turboForceLdm.load(), menu_selector(CapybaraPopup::onToggleTurboForceLdm), 4);
 
 	// Right column: HUD & Desktop-specific options
-	addToggleRow(page, menu, 238.f, 160.f, "Счетчик и график FPS", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(page, menu, 238.f, 134.f, "Компактный счетчик", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
-	addToggleRow(page, menu, 238.f, 108.f, "Скрыть кнопки в меню", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 7);
+	addToggleRow(page, menu, 238.f, 166.f, "Счетчик и график FPS", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 238.f, 144.f, "Компактный счетчик", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	addToggleRow(page, menu, 238.f, 122.f, "Скрыть кнопки в меню", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 7);
 #ifndef GEODE_IS_ANDROID
-	addToggleRow(page, menu, 238.f,  82.f, "GPU-буфер (GL 4.4)", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 8);
-#else
-	auto* resetNode = createRuButton("Сбросить настройки", 174.f, 22.f, "GJ_button_06.png", 9.8f);
-	auto* resetBtn = CCMenuItemSpriteExtra::create(resetNode, this, menu_selector(CapybaraPopup::onResetDefaults));
-	resetBtn->setPosition({ 335.f, 82.f });
-	menu->addChild(resetBtn);
+	addToggleRow(page, menu, 238.f, 100.f, "GPU-буфер (GL 4.4)", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 8);
 #endif
+	auto* resetNode = createRuButton("Сбросить настройки", 174.f, 20.f, "GJ_button_06.png", 9.6f);
+	auto* resetBtn = CCMenuItemSpriteExtra::create(resetNode, this, menu_selector(CapybaraPopup::onResetDefaults));
+	resetBtn->setPosition({ 335.f, 78.f });
+	menu->addChild(resetBtn);
 
 	auto* note = createRuLabel("Только проверенные оптимизации — без костылей и без скрытия атак боссов.", 8.6f, 420.f);
 	note->setPosition({ m_size.width * 0.5f, 57.f });
@@ -452,6 +452,7 @@ void CapybaraPopup::onTabBtn(CCObject* sender) {
 
 void CapybaraPopup::onPresetQuality(CCObject*) {
 	Settings::stockBypass.store(false, std::memory_order_relaxed);
+	Settings::setBool("substep-deco-opt", Settings::substepDecoOpt, true);
 	Settings::setBool("batch-fastpath", Settings::batchFastPath, true);
 	Settings::setBool("particle-cull", Settings::particleCull, true);
 	Settings::setBool("gpu-ring-buffer", Settings::gpuRingBuffer, true);
@@ -475,6 +476,7 @@ void CapybaraPopup::onPresetQuality(CCObject*) {
 
 void CapybaraPopup::onPresetBalanced(CCObject*) {
 	Settings::stockBypass.store(false, std::memory_order_relaxed);
+	Settings::setBool("substep-deco-opt", Settings::substepDecoOpt, true);
 	Settings::setBool("batch-fastpath", Settings::batchFastPath, true);
 	Settings::setBool("particle-cull", Settings::particleCull, true);
 	Settings::setBool("gpu-ring-buffer", Settings::gpuRingBuffer, true);
@@ -498,6 +500,7 @@ void CapybaraPopup::onPresetBalanced(CCObject*) {
 
 void CapybaraPopup::onPresetMaxFps(CCObject*) {
 	Settings::stockBypass.store(false, std::memory_order_relaxed);
+	Settings::setBool("substep-deco-opt", Settings::substepDecoOpt, true);
 	Settings::setBool("batch-fastpath", Settings::batchFastPath, true);
 	Settings::setBool("particle-cull", Settings::particleCull, true);
 	Settings::setBool("gpu-ring-buffer", Settings::gpuRingBuffer, true);
@@ -523,6 +526,11 @@ void CapybaraPopup::onPresetMaxFps(CCObject*) {
 void CapybaraPopup::onToggleGpuRing(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("gpu-ring-buffer", Settings::gpuRingBuffer, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleSubstepDecoOpt(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("substep-deco-opt", Settings::substepDecoOpt, !t->isToggled());
 }
 
 void CapybaraPopup::onToggleBatchFastPath(CCObject* sender) {
@@ -718,6 +726,10 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 		case 15:
 			title = "Сток-режим (тест без мода)";
 			body = "Полностью отключает все оптимизации Capybara,\nоставляя только точный замер и лог уровня.\nИдеально для честного сравнения ДО и ПОСЛЕ.";
+			break;
+		case 16:
+			title = "240Hz батчинг декора";
+			body = "Ускоряет CPU на тяжелых уровнях без потерь физики!\nВсе хитбоксы, триггеры, пивоты и родители всегда\nобновляются на 240Hz, а чистый визуальный декор\nобъединяется между невидимыми 240Hz подшагами.";
 			break;
 		default:
 			break;

@@ -250,7 +250,7 @@ protected:
 		auto& gl = DesktopGLRingModule::get();
 		auto& hw = HardwareInfo::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v1.1.0 A/B Stress Benchmark ===\n"
+			"=== Capybara v1.2.0 A/B Stress Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
 			"Tier: {} | Backend: {} | Threads: {} | SIMD: {}\n"
 			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
@@ -452,7 +452,7 @@ void BenchmarkManager::finishLevelBenchmark() {
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v1.1.0 Level Benchmark ===\n"
+		"=== Capybara v1.2.0 Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
 		"Tier: {} | Backend: {} | Threads: {} | SIMD: {}\n"

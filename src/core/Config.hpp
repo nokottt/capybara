@@ -13,6 +13,7 @@ struct Settings {
 	inline static std::atomic<bool> gpuRingBuffer{true};
 	inline static std::atomic<bool> batchFastPath{true};
 	inline static std::atomic<bool> particleCull{true};
+	inline static std::atomic<bool> substepDecoOpt{true};
 	inline static std::atomic<bool> bgDynamicFps{true};
 	inline static std::atomic<bool> hideMenuButtons{false};
 
@@ -47,6 +48,9 @@ struct Settings {
 	}
 	static bool useParticleCull() {
 		return !isStockBypass() && particleCull.load(std::memory_order_relaxed);
+	}
+	static bool useSubstepDecoOpt() {
+		return !isStockBypass() && substepDecoOpt.load(std::memory_order_relaxed);
 	}
 	static bool useBgDynamicFps() {
 #ifdef GEODE_IS_ANDROID
@@ -85,6 +89,7 @@ struct Settings {
 		gpuRingBuffer.store(mod->getSettingValue<bool>("gpu-ring-buffer"), std::memory_order_relaxed);
 		batchFastPath.store(mod->getSettingValue<bool>("batch-fastpath"), std::memory_order_relaxed);
 		particleCull.store(mod->getSettingValue<bool>("particle-cull"), std::memory_order_relaxed);
+		substepDecoOpt.store(mod->getSettingValue<bool>("substep-deco-opt"), std::memory_order_relaxed);
 		bgDynamicFps.store(mod->getSettingValue<bool>("bg-dynamic-fps"), std::memory_order_relaxed);
 		hideMenuButtons.store(mod->getSettingValue<bool>("hide-menu-buttons"), std::memory_order_relaxed);
 		turboNoGlow.store(mod->getSettingValue<bool>("turbo-no-glow"), std::memory_order_relaxed);
@@ -123,6 +128,7 @@ struct Settings {
 		geode::listenForSettingChanges<bool>("gpu-ring-buffer", [](bool v) { gpuRingBuffer.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("batch-fastpath", [](bool v) { batchFastPath.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("particle-cull", [](bool v) { particleCull.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("substep-deco-opt", [](bool v) { substepDecoOpt.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("bg-dynamic-fps", [](bool v) { bgDynamicFps.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("hide-menu-buttons", [](bool v) { hideMenuButtons.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("turbo-no-glow", [](bool v) { turboNoGlow.store(v, std::memory_order_relaxed); });
@@ -164,6 +170,7 @@ struct Settings {
 		setBool("gpu-ring-buffer", gpuRingBuffer, true);
 		setBool("batch-fastpath", batchFastPath, true);
 		setBool("particle-cull", particleCull, true);
+		setBool("substep-deco-opt", substepDecoOpt, true);
 		setBool("bg-dynamic-fps", bgDynamicFps, true);
 		setBool("hide-menu-buttons", hideMenuButtons, false);
 		setBool("turbo-no-glow", turboNoGlow, false);

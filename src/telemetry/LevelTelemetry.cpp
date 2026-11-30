@@ -4,6 +4,7 @@
 #include "core/ModuleRegistry.hpp"
 #include "core/SimdMath.hpp"
 #include "modules/DesktopGLRingModule.hpp"
+#include "modules/SubstepDecoModule.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -236,10 +237,19 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 	m_nonEmptyGroups = 0;
 	m_groupEntries = 0;
 	m_staticGroupEntries = 0;
+	m_staticPureDecoEntries = 0;
 	m_optimizedGroupEntries = 0;
+	m_optPureDecoEntries = 0;
 	m_pureDecoGroupEntries = 0;
 	m_noTouchGroupEntries = 0;
 	m_startOptimizationFlag = pl->m_startOptimization;
+
+	auto isPureDecoAudit = [](GameObject* obj) {
+		return obj &&
+		       obj->m_objectType == GameObjectType::Decoration &&
+		       !obj->m_hasGroupParent && !obj->m_isTrigger &&
+		       obj->m_classType != GameObjectClassType::Effect;
+	};
 
 	for (auto* arr : pl->m_groups) {
 		if (!arr || !arr->data || arr->data->num == 0) continue;
@@ -249,19 +259,31 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 		for (unsigned int i = 0; i < n; ++i) {
 			if (auto* obj = static_cast<GameObject*>(arr->data->arr[i])) {
 				if (obj->m_isNoTouch) m_noTouchGroupEntries++;
-				if ((obj->m_objectType == GameObjectType::Decoration || obj->m_isDecoration) &&
-				    !obj->m_hasGroupParent && !obj->m_isTrigger &&
-				    obj->m_classType != GameObjectClassType::Effect) {
+				if (isPureDecoAudit(obj)) {
 					m_pureDecoGroupEntries++;
 				}
 			}
 		}
 	}
 	for (auto* arr : pl->m_staticGroups) {
-		if (arr && arr->data) m_staticGroupEntries += arr->data->num;
+		if (!arr || !arr->data) continue;
+		const unsigned int n = arr->data->num;
+		m_staticGroupEntries += n;
+		for (unsigned int i = 0; i < n; ++i) {
+			if (isPureDecoAudit(static_cast<GameObject*>(arr->data->arr[i]))) {
+				m_staticPureDecoEntries++;
+			}
+		}
 	}
 	for (auto* arr : pl->m_optimizedGroups) {
-		if (arr && arr->data) m_optimizedGroupEntries += arr->data->num;
+		if (!arr || !arr->data) continue;
+		const unsigned int n = arr->data->num;
+		m_optimizedGroupEntries += n;
+		for (unsigned int i = 0; i < n; ++i) {
+			if (isPureDecoAudit(static_cast<GameObject*>(arr->data->arr[i]))) {
+				m_optPureDecoEntries++;
+			}
+		}
 	}
 	m_practiceMode = pl->m_isPracticeMode;
 	m_startAttempts = pl->m_attempts;
@@ -688,7 +710,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	out.reserve(14336);
 
 	out += fmt::format(
-		"=== Capybara v1.1.2 Modular X-Ray & Phone Health Telemetry ===\n"
+		"=== Capybara v1.2.0 Modular X-Ray & Phone Health Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
 		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported) | LDM: {}/{} (LoadedForceLDM: {})\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"
@@ -828,6 +850,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		);
 	}
 
+	auto const& substepMod = SubstepDecoModule::get();
 	out += fmt::format(
 		"--- 2B. SUBSTEP VISIBILITY & GROUP AUDIT (visibleFrame=true vs invisible intermediate) ---\n"
 		"  MoveSteps/frame : Vis {:.2f} | Inter {:.2f}\n"
@@ -836,7 +859,8 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		"    |- RotateAct  : Vis {:.2f}ms | Inter {:.2f}ms\n"
 		"    |- Transform  : Vis {:.2f}ms | Inter {:.2f}ms\n"
 		"  Worst Spike #1  : {}\n"
-		"  Group Layout    : {} groups | totalEntries={} | staticEntries={} | optimizedEntries={} | pureDeco={} ({:.0f}%) | noTouch={} | startOpt={}\n\n",
+		"  Group Layout    : {} groups | total={} | static={} (pureDeco={}) | optimized={} (pureDeco={}) | pureDeco={} ({:.0f}%) | noTouch={} | startOpt={}\n"
+		"  SubstepDeco Opt : {} | SplitGroups={} | ProtectedTargets={} | DeferredMove={} | DeferredRot={} | Flushed={} | SkippedDecoOps={}\n\n",
 		static_cast<double>(m_sumVisMoveSteps) / dFrames,
 		static_cast<double>(m_sumInterMoveSteps) / dFrames,
 		avgMRTVis, avgMRTInter, interSharePct,
@@ -844,11 +868,20 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		avgRotVis, avgRotInter,
 		avgXformVis, avgXformInter,
 		spikeInterStr,
-		m_nonEmptyGroups, m_groupEntries, m_staticGroupEntries, m_optimizedGroupEntries,
+		m_nonEmptyGroups, m_groupEntries,
+		m_staticGroupEntries, m_staticPureDecoEntries,
+		m_optimizedGroupEntries, m_optPureDecoEntries,
 		m_pureDecoGroupEntries,
 		m_groupEntries > 0 ? (100.0 * static_cast<double>(m_pureDecoGroupEntries) / static_cast<double>(m_groupEntries)) : 0.0,
 		m_noTouchGroupEntries,
-		m_startOptimizationFlag ? "ON" : "OFF"
+		m_startOptimizationFlag ? "ON" : "OFF",
+		substepMod.isActive() ? "ON" : "OFF",
+		substepMod.splitGroupCount(),
+		substepMod.protectedTargetCount(),
+		substepMod.deferredMoveCalls(),
+		substepMod.deferredRotCalls(),
+		substepMod.flushedCalls(),
+		substepMod.skippedDecoObjectOps()
 	);
 
 	out += fmt::format(

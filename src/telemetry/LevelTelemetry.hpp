@@ -140,7 +140,9 @@ private:
 	uint32_t m_nonEmptyGroups = 0;
 	uint32_t m_groupEntries = 0;
 	uint32_t m_staticGroupEntries = 0;
+	uint32_t m_staticPureDecoEntries = 0;
 	uint32_t m_optimizedGroupEntries = 0;
+	uint32_t m_optPureDecoEntries = 0;
 	uint32_t m_pureDecoGroupEntries = 0;
 	uint32_t m_noTouchGroupEntries = 0;
 	bool m_startOptimizationFlag = false;

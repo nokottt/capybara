@@ -15,6 +15,7 @@
 #include "modules/NativeLdmModule.hpp"
 #include "modules/ParticleModule.hpp"
 #include "modules/ShaderFixModule.hpp"
+#include "modules/SubstepDecoModule.hpp"
 #include "telemetry/Benchmark.hpp"
 #include "telemetry/DeviceMonitor.hpp"
 #include "telemetry/LevelTelemetry.hpp"
@@ -34,11 +35,12 @@ $execute {
 	reg.registerModule(&BatchTrimModule::get());
 	reg.registerModule(&ParticleModule::get());
 	reg.registerModule(&NativeLdmModule::get());
+	reg.registerModule(&SubstepDecoModule::get());
 	reg.registerModule(&DesktopGLRingModule::get());
 	reg.registerModule(&FramePacerModule::get());
 
 	log::info(
-		"[Capybara] v1.1.0 Modular Core + Deep Phone X-Ray initialized ({} modules registered, SIMD: {}).",
+		"[Capybara] v1.2.0 Modular Core + SubstepDeco + Deep Phone X-Ray initialized ({} modules registered, SIMD: {}).",
 		reg.modules().size(), SimdMath::simdName()
 	);
 }
@@ -95,7 +97,9 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	void processMoveActionsStep(float dt, bool visibleFrame) {
 		Profiler::get().recordMoveStepCall(visibleFrame);
 		ScopedUpdatePhase phase(UpdatePhase::MoveStepOther);
+		SubstepDecoModule::get().beginMoveActionsStep(this, visibleFrame);
 		GJBaseGameLayer::processMoveActionsStep(dt, visibleFrame);
+		SubstepDecoModule::get().endMoveActionsStep(this, visibleFrame);
 	}
 
 	void processMoveActions() {
@@ -160,6 +164,9 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	}
 
 	void updateShaderLayer(float dt) {
+		if (Settings::effectiveShaderResScale() < 0) {
+			return;
+		}
 		ScopedUpdatePhase phase(UpdatePhase::ShaderUpdate);
 		GJBaseGameLayer::updateShaderLayer(dt);
 	}
@@ -211,6 +218,11 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 		ModuleRegistry::get().dispatchLevelEnter(this);
 		Profiler::get().attachOverlay(this);
 		LevelTelemetry::get().beginLevel(this);
+	}
+
+	void resetLevel() {
+		SubstepDecoModule::get().clearPending();
+		PlayLayer::resetLevel();
 	}
 
 	void updateVisibility(float dt) {

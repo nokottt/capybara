@@ -202,7 +202,7 @@ void Profiler::attachOverlay(CCNode* parent) {
 	m_overlayBg->setPosition({ 6.f, winSize.height - 186.f });
 	m_overlayBg->setVisible(Settings::profilerOverlay.load(std::memory_order_relaxed));
 
-	m_overlayLabel = CCLabelBMFont::create("Capybara v1.1.0", "chatFont.fnt");
+	m_overlayLabel = CCLabelBMFont::create("Capybara v1.2.0", "chatFont.fnt");
 	m_overlayLabel->setAnchorPoint({ 0.f, 1.f });
 	m_overlayLabel->setPosition({ 6.f, 176.f });
 	m_overlayLabel->setScale(0.45f);
@@ -304,8 +304,8 @@ void Profiler::updateOverlayText() {
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
 		: (Settings::isStockBypass()
-			? fmt::format("Capybara v1.1 [STOCK] | LOG")
-			: fmt::format("Capybara v1.1 | {}", tier));
+			? fmt::format("Capybara v1.2 [STOCK] | LOG")
+			: fmt::format("Capybara v1.2 | {}", tier));
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 220.f, 48.f });

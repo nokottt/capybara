@@ -45,6 +45,7 @@ private:
 	void onPresetMaxFps(cocos2d::CCObject* sender);
 
 	void onToggleGpuRing(cocos2d::CCObject* sender);
+	void onToggleSubstepDecoOpt(cocos2d::CCObject* sender);
 	void onToggleBatchFastPath(cocos2d::CCObject* sender);
 	void onToggleParticleCull(cocos2d::CCObject* sender);
 	void onToggleBgDynamicFps(cocos2d::CCObject* sender);

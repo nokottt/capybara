@@ -6,7 +6,7 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v1.1.2",
+	"version": "v1.2.0",
 	"developer": "nokottt",
 	"description": "Modular universal Win64 + Android64 performance optimizer, FSR Render Scaler, 2.2 ShaderLayer fix, and deep CPU/Thermal/GPU X-Ray diagnostics for Geometry Dash.",
 	"resources": {
@@ -54,6 +54,12 @@
 			"type": "bool",
 			"name": "Smart Particle Culling",
 			"description": "Skip updates and draws for inactive, invisible, or zero-opacity particle systems.",
+			"default": true
+		},
+		"substep-deco-opt": {
+			"type": "bool",
+			"name": "240Hz Pure-Deco Substep Batching",
+			"description": "Keeps all hitboxes, hazards, portals, triggers, and group parents at full 240Hz while batching pure visual decoration Move/Rotate calls on invisible intermediate substeps.",
 			"default": true
 		},
 		"bg-dynamic-fps": {
