@@ -195,7 +195,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} потоков {} · v0.8.1",
+		"{} · {} · {} потоков {} · v0.8.2",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
@@ -340,30 +340,37 @@ void CapybaraPopup::buildBenchmarkTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	auto* stressNode = createRuButton("Стресс-тест (ДО / ПОСЛЕ)", 192.f, 28.f, "GJ_button_01.png", 10.5f);
-	auto* stressBtn = CCMenuItemSpriteExtra::create(stressNode, this, menu_selector(CapybaraPopup::onRunStressBench));
-	stressBtn->setPosition({ 126.f, 202.f });
-	menu->addChild(stressBtn);
+	auto* autoLogBadge = createRuLabel("Авто-сбор логов каждого уровня: ВКЛ (level_logs/)", 9.6f, 415.f);
+	autoLogBadge->setPosition({ m_size.width * 0.5f, 214.f });
+	autoLogBadge->setColor({ 150, 250, 185 });
+	page->addChild(autoLogBadge);
 
-	auto* levelNode = createRuButton("Тест уровня (15 сек)", 192.f, 28.f, "GJ_button_02.png", 10.5f);
+	addToggleRow(page, menu, 24.f, 188.f, "Сток-режим (тест без мода)", Settings::stockBypass.load(), menu_selector(CapybaraPopup::onToggleStockBypass), 26);
+
+	auto* levelNode = createRuButton("Тест уровня (15 сек)", 186.f, 25.f, "GJ_button_02.png", 10.f);
 	auto* levelBtn = CCMenuItemSpriteExtra::create(levelNode, this, menu_selector(CapybaraPopup::onRunLevelBench));
-	levelBtn->setPosition({ 338.f, 202.f });
+	levelBtn->setPosition({ 336.f, 188.f });
 	menu->addChild(levelBtn);
 
 	auto* reportBox = CCScale9Sprite::create("square02_small.png");
-	reportBox->setContentSize({ 410.f, 86.f });
-	reportBox->setPosition({ m_size.width * 0.5f, 134.f });
+	reportBox->setContentSize({ 410.f, 76.f });
+	reportBox->setPosition({ m_size.width * 0.5f, 130.f });
 	reportBox->setOpacity(135);
 	page->addChild(reportBox);
 
-	m_benchPreviewLabel = createRuLabel(BenchmarkManager::get().lastReportShort().c_str(), 9.2f, 392.f);
-	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 134.f });
+	m_benchPreviewLabel = createRuLabel(BenchmarkManager::get().lastReportShort().c_str(), 9.0f, 392.f);
+	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 130.f });
 	m_benchPreviewLabel->setAlignment(kCCTextAlignmentCenter);
 	page->addChild(m_benchPreviewLabel);
 
-	auto* copyNode = createRuButton("Скопировать полный отчет в буфер", 240.f, 25.f, "GJ_button_04.png", 10.5f);
+	auto* stressNode = createRuButton("Стресс-тест (синтетика)", 186.f, 25.f, "GJ_button_01.png", 9.8f);
+	auto* stressBtn = CCMenuItemSpriteExtra::create(stressNode, this, menu_selector(CapybaraPopup::onRunStressBench));
+	stressBtn->setPosition({ 128.f, 70.f });
+	menu->addChild(stressBtn);
+
+	auto* copyNode = createRuButton("Копировать отчет в буфер", 198.f, 25.f, "GJ_button_04.png", 9.8f);
 	auto* copyBtn = CCMenuItemSpriteExtra::create(copyNode, this, menu_selector(CapybaraPopup::onCopyBenchReport));
-	copyBtn->setPosition({ m_size.width * 0.5f, 70.f });
+	copyBtn->setPosition({ 332.f, 70.f });
 	menu->addChild(copyBtn);
 }
 
@@ -555,6 +562,11 @@ void CapybaraPopup::onToggleTurboNoAdditive(CCObject* sender) {
 	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, !t->isToggled());
 }
 
+void CapybaraPopup::onToggleStockBypass(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::stockBypass.store(!t->isToggled(), std::memory_order_relaxed);
+}
+
 void CapybaraPopup::onToggleProfiler(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("profiler-overlay", Settings::profilerOverlay, !t->isToggled());
@@ -713,6 +725,10 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 		case 25:
 			title = "Масштаб рендера (FSR)";
 			desc = "Рендерит уровень в сниженном разрешении\n(85/75/60/50%) и четко растягивает через RCAS.\nОгромный буст FPS и стабильности на 1.5K/2K\nэкранах! Меню всегда остается 100% четким.";
+			break;
+		case 26:
+			title = "Сток-режим (тест без мода)";
+			desc = "Временно отключает ВСЕ оптимизации Capybara,\nоставляя только авто-сбор логов прохождения.\nПройди один уровень со Сток-режимом и без него,\nчтобы честно сравнить реальные FPS и фризы!";
 			break;
 		default:
 			desc = "Capybara — оптимизация и графика для GD.";

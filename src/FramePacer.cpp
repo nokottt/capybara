@@ -101,7 +101,7 @@ void FramePacer::paceFrame() {
 	// Never throttle during active A/B or real-level benchmarks!
 	const bool benchmarking = BenchmarkManager::get().isBusy();
 
-	int targetFps = Settings::obsFramePacerFps.load(std::memory_order_relaxed);
+	int targetFps = Settings::effectivePacerFps();
 	m_bgThrottled = false;
 
 	if (!benchmarking && Settings::useBgDynamicFps() && !isGameWindowFocused()) {

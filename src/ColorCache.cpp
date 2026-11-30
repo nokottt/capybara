@@ -56,6 +56,7 @@ bool ColorCache::tryLookup(ccColor3B const& inColor, ccHSVValue const& hsv, ccCo
 		Profiler::get().incHsvHit();
 		return true;
 	}
+	Profiler::get().incHsvMiss();
 	return false;
 }
 

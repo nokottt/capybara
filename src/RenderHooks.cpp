@@ -28,6 +28,7 @@
 #include "GpuInstancer.hpp"
 #include "GraphicsPipeline.hpp"
 #include "HardwareRouter.hpp"
+#include "LevelTelemetry.hpp"
 #include "Profiler.hpp"
 #include "SimdMath.hpp"
 #include "WorkerPool.hpp"
@@ -39,7 +40,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.8.1 Universal FSR & Turbo Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.8.2 Universal Auto-Telemetry & Mobile Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -206,8 +207,14 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 class $modify(CapybaraEGLView, CCEGLView) {
 	void swapBuffers() {
 		// Upscale & RCAS right BEFORE presenting the frame -> 0-frame latency!
-		GraphicsPipeline::get().endScaledPassAndPostProcess();
-		CCEGLView::swapBuffers();
+		{
+			ScopedTimer tPost(&Profiler::addPostProcess);
+			GraphicsPipeline::get().endScaledPassAndPostProcess();
+		}
+		{
+			ScopedTimer tSwap(&Profiler::addSwapBuffers);
+			CCEGLView::swapBuffers();
+		}
 	}
 
 #ifdef GEODE_IS_WINDOWS
@@ -253,14 +260,23 @@ class $modify(CapybaraDirector, CCDirector) {
 		GpuInstancer::get().beginFrame();
 		GraphicsPipeline::get().beginScaledPass();
 
-		CCDirector::drawScene();
+		{
+			ScopedTimer tScene(&Profiler::addDrawScene);
+			CCDirector::drawScene();
+		}
 
 		// Safety net if swapBuffers was skipped on a frame
-		GraphicsPipeline::get().endScaledPassAndPostProcess();
+		{
+			ScopedTimer tPost(&Profiler::addPostProcess);
+			GraphicsPipeline::get().endScaledPassAndPostProcess();
+		}
 		GpuInstancer::get().endFrame();
 		GLAccelerator::get().endFrame();
 		Profiler::get().endFrame();
-		FramePacer::get().paceFrame();
+		{
+			ScopedTimer tPace(&Profiler::addPacer);
+			FramePacer::get().paceFrame();
+		}
 	}
 };
 
@@ -380,7 +396,7 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 class $modify(CapybaraPlayLayer, PlayLayer) {
 	void setupHasCompleted() {
 		PlayLayer::setupHasCompleted();
-		// Pre-warm all GPU/CPU hybrid pipelines before frame 1 to prevent initial OBS stutters!
+		// Pre-warm all GPU/CPU hybrid pipelines before frame 1 to prevent initial stutters!
 		HardwareRouter::get().detectGL();
 		GLAccelerator::get().ensureInitialized();
 		GpuInstancer::get().ensureInitialized();
@@ -389,6 +405,7 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 			WorkerPool::get().ensureStarted();
 		}
 		Profiler::get().attachOverlay(this);
+		LevelTelemetry::get().beginLevel(this);
 	}
 
 	void updateVisibility(float dt) {
@@ -396,7 +413,13 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 		PlayLayer::updateVisibility(dt);
 	}
 
+	void levelComplete() {
+		PlayLayer::levelComplete();
+		LevelTelemetry::get().markCompleted();
+	}
+
 	void onQuit() {
+		LevelTelemetry::get().endLevel("quit");
 		BenchmarkManager::get().abortLevelBenchmark();
 		Profiler::get().detachOverlay();
 		PlayLayer::onQuit();
@@ -501,7 +524,7 @@ class $modify(CapybaraTextureAtlas, CCTextureAtlas) {
 // =====================================================================
 class $modify(CapybaraParticleSystem, CCParticleSystem) {
 	bool initWithTotalParticles(unsigned int numberOfParticles, bool noRotation) {
-		int scale = Settings::particleScale.load(std::memory_order_relaxed);
+		int scale = Settings::effectiveParticleScale();
 		if (scale < 100 && numberOfParticles > 8) {
 			unsigned int scaled = static_cast<unsigned int>((numberOfParticles * static_cast<unsigned int>(scale)) / 100u);
 			if (scaled < 4u) {
@@ -513,7 +536,7 @@ class $modify(CapybaraParticleSystem, CCParticleSystem) {
 	}
 
 	void update(float dt) {
-		if (!Settings::forceStockMode.load(std::memory_order_relaxed) && Settings::particleScale.load(std::memory_order_relaxed) == 0) {
+		if (Settings::effectiveParticleScale() == 0) {
 			Profiler::get().incCulledParticle();
 			return;
 		}
@@ -535,7 +558,7 @@ class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
 	};
 
 	void postStep() {
-		if (!Settings::forceStockMode.load(std::memory_order_relaxed) && Settings::particleScale.load(std::memory_order_relaxed) == 0) {
+		if (Settings::effectiveParticleScale() == 0) {
 			return;
 		}
 		// Skip synchronous glBufferSubData stall when our GPU Instancer or Persistent Ring will draw this emitter
@@ -549,7 +572,7 @@ class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
 	}
 
 	void draw() {
-		if (!Settings::forceStockMode.load(std::memory_order_relaxed) && Settings::particleScale.load(std::memory_order_relaxed) == 0) {
+		if (Settings::effectiveParticleScale() == 0) {
 			Profiler::get().incCulledParticle();
 			return;
 		}

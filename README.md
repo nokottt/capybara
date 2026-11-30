@@ -9,7 +9,7 @@
 *Без урезания графики (0% LDM) · Без влияния на физику и хитбоксы · Авто-подстройка под любое железо*
 
 [![Build Status](https://github.com/nokottt/capybara/actions/workflows/build.yml/badge.svg)](https://github.com/nokottt/capybara/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-v0.8.1_FSR_%2B_Mobile_Fix-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
+[![Version](https://img.shields.io/badge/version-v0.8.2_Auto_Telemetry-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
 [![Geometry Dash](https://img.shields.io/badge/Geometry_Dash-2.2091-1f6feb?style=flat-square)](https://store.steampowered.com/app/322170/Geometry_Dash/)
 [![Geode SDK](https://img.shields.io/badge/Geode_SDK-v6.1.0-a371f7?style=flat-square)](https://geode-sdk.org/)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#сборка-из-исходников)
@@ -160,6 +160,7 @@ cmake --build build --config Release
 - [x] **v0.7.0** — **Universal Win64 + Android64**: полноценный порт на Android64 (ARM64 NEON SIMD, OpenGL ES 3.0+ GPU Instancing & RCAS, профиль `Mobile Hybrid`, сенсорные круглые иконки).
 - [x] **v0.8.0** — **FSR Render Scaler & Turbo FPS**: FBO масштабирование разрешения рендера (`50%–100%`) с однопроходным апскейлом **FidelityFX RCAS**, опциональные Turbo FPS рычаги (`Disable Glow Layers`, `No Additive Blend`, `2.2 Shaders: Off`, `Particles: 0%`), русский интерфейс (BMFont с кириллицей) и **`90 FPS` Frame Pacer**.
 - [x] **v0.8.1** — **FSR Viewport/Scissor Fix & Mobile Stability Audit**: исправлено масштабирование `glViewport` / `glScissor` внутри FSR FBO + перенос апскейла перед `swapBuffers()` (0 кадров задержки), отключён Adreno VBO orphaning (`360 MB/s` ION-статтеры) и Android big.LITTLE spin-wait фризы, добавлен безопасный inline Zero-Alpha/Hidden Cull в `EngineSurgery`.
+- [x] **v0.8.2** — **Automatic Per-Level Telemetry & Adreno GLES3 Cleanup**: автоматическое логирование прохождения каждого уровня (`level_logs/*.log`, `latest_level.log`, `history.csv`) с 5-секундным таймлайном, топ-12 самых жёстких фризов и полным бюджетом каждого кадра (`DrawScene` / `Update` / `Vis` / `Batch` / `Shaders` / `Post` / `Swap`), режим `Stock Bypass` для честного сравнения, `glInvalidateFramebuffer` на FSR FBO и 512KB unsynchronized ring в `GpuInstancer`.
 
 ---
 

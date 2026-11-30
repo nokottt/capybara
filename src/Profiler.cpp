@@ -3,6 +3,7 @@
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
 #include "HardwareRouter.hpp"
+#include "LevelTelemetry.hpp"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -73,6 +74,37 @@ void Profiler::beginFrame() {
 			m_cur.drawCalls,
 			m_cur.quadsDrawn
 		});
+
+		if (LevelTelemetry::get().isActive()) {
+			double netDrawScene = std::max(0.0, m_cur.drawSceneMs - m_cur.swapBuffersMs - m_cur.postProcessMs);
+			LevelTelemetry::get().recordFrame(TelemetryFrame{
+				m_cur.frameMs,
+				netDrawScene,
+				m_cur.postProcessMs,
+				m_cur.swapBuffersMs,
+				m_cur.pacerMs,
+				m_cur.gameUpdateMs,
+				m_cur.moveActionsMs,
+				m_cur.areaActionsMs,
+				m_cur.visibilityMs,
+				m_cur.batchDrawMs,
+				m_cur.particleUpdateMs,
+				m_cur.particleDrawMs,
+				m_cur.shadersMs,
+				m_cur.drawCalls,
+				m_cur.quadsDrawn,
+				m_cur.culledBatches,
+				m_cur.culledParticles,
+				m_cur.fastTransforms,
+				m_cur.fallbackTransforms,
+				m_cur.skippedVirt,
+				m_cur.dirtyRangeUploads,
+				m_cur.gpuRingUploads,
+				m_cur.gpuInstanced,
+				m_cur.hsvHits,
+				m_cur.hsvMisses
+			});
+		}
 	}
 
 	m_cur = FrameMetrics{};
@@ -212,7 +244,9 @@ void Profiler::updateOverlayText() {
 
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
-		: fmt::format("Capybara v0.8.1 | {}", tier);
+		: (Settings::isStockBypass()
+			? fmt::format("Capybara v0.8.2 [STOCK] | LOG")
+			: fmt::format("Capybara v0.8.2 | {}", tier));
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 206.f, 38.f });

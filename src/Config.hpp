@@ -34,53 +34,67 @@ struct Settings {
 	inline static std::atomic<int> rcasSharpening{0};     // 0..100
 	inline static std::atomic<int> anisotropyLevel{8};    // 0/4/8/16
 
-	// Temporary override used during automated A/B benchmark ("Stock OFF" pass)
+	// Temporary override used during automated A/B benchmark ("Stock OFF" pass) or user Stock comparison
 	inline static std::atomic<bool> forceStockMode{false};
+	inline static std::atomic<bool> stockBypass{false};
+
+	static bool isStockBypass() {
+		return forceStockMode.load(std::memory_order_relaxed) || stockBypass.load(std::memory_order_relaxed);
+	}
 
 	static bool useGpuRing() {
-		return !forceStockMode.load(std::memory_order_relaxed) && gpuRingBuffer.load(std::memory_order_relaxed);
+		return !isStockBypass() && gpuRingBuffer.load(std::memory_order_relaxed);
 	}
 	static bool useDirtyRangeUpload() {
-		return !forceStockMode.load(std::memory_order_relaxed) && dirtyRangeUpload.load(std::memory_order_relaxed);
+		return !isStockBypass() && dirtyRangeUpload.load(std::memory_order_relaxed);
 	}
 	static bool useGpuInstancing() {
-		return !forceStockMode.load(std::memory_order_relaxed) && gpuInstancing.load(std::memory_order_relaxed);
+		return !isStockBypass() && gpuInstancing.load(std::memory_order_relaxed);
 	}
 	static bool useCpuMultiThread() {
-		return !forceStockMode.load(std::memory_order_relaxed) && cpuMultiThread.load(std::memory_order_relaxed);
+		return !isStockBypass() && cpuMultiThread.load(std::memory_order_relaxed);
 	}
 	static bool useBatchFastDraw() {
-		return !forceStockMode.load(std::memory_order_relaxed) && batchFastDraw.load(std::memory_order_relaxed);
+		return !isStockBypass() && batchFastDraw.load(std::memory_order_relaxed);
 	}
 	static bool useHsvCache() {
-		return !forceStockMode.load(std::memory_order_relaxed) && hsvColorCache.load(std::memory_order_relaxed);
+		return !isStockBypass() && hsvColorCache.load(std::memory_order_relaxed);
 	}
 	static bool useFastZSort() {
-		return !forceStockMode.load(std::memory_order_relaxed) && fastZSort.load(std::memory_order_relaxed);
+		return !isStockBypass() && fastZSort.load(std::memory_order_relaxed);
 	}
 	static bool useBatchFastPath() {
-		return !forceStockMode.load(std::memory_order_relaxed) && batchFastPath.load(std::memory_order_relaxed);
+		return !isStockBypass() && batchFastPath.load(std::memory_order_relaxed);
 	}
 	static bool useParticleCull() {
-		return !forceStockMode.load(std::memory_order_relaxed) && particleCull.load(std::memory_order_relaxed);
+		return !isStockBypass() && particleCull.load(std::memory_order_relaxed);
 	}
 	static bool useSimdParticles() {
-		return !forceStockMode.load(std::memory_order_relaxed) && simdParticles.load(std::memory_order_relaxed);
+		return !isStockBypass() && simdParticles.load(std::memory_order_relaxed);
 	}
 	static bool useBgDynamicFps() {
-		return !forceStockMode.load(std::memory_order_relaxed) && bgDynamicFps.load(std::memory_order_relaxed);
+		return !isStockBypass() && bgDynamicFps.load(std::memory_order_relaxed);
 	}
 	static bool useTurboNoGlow() {
-		return !forceStockMode.load(std::memory_order_relaxed) && turboNoGlow.load(std::memory_order_relaxed);
+		return !isStockBypass() && turboNoGlow.load(std::memory_order_relaxed);
 	}
 	static bool useTurboNoAdditive() {
-		return !forceStockMode.load(std::memory_order_relaxed) && turboNoAdditive.load(std::memory_order_relaxed);
+		return !isStockBypass() && turboNoAdditive.load(std::memory_order_relaxed);
 	}
 	static int effectiveRenderScale() {
-		return forceStockMode.load(std::memory_order_relaxed) ? 100 : renderScale.load(std::memory_order_relaxed);
+		return isStockBypass() ? 100 : renderScale.load(std::memory_order_relaxed);
 	}
 	static int effectiveShaderResScale() {
-		return forceStockMode.load(std::memory_order_relaxed) ? 0 : shaderResScale.load(std::memory_order_relaxed);
+		return isStockBypass() ? 0 : shaderResScale.load(std::memory_order_relaxed);
+	}
+	static int effectiveParticleScale() {
+		return isStockBypass() ? 100 : particleScale.load(std::memory_order_relaxed);
+	}
+	static int effectiveRcasSharpening() {
+		return isStockBypass() ? 0 : rcasSharpening.load(std::memory_order_relaxed);
+	}
+	static int effectivePacerFps() {
+		return isStockBypass() ? 0 : obsFramePacerFps.load(std::memory_order_relaxed);
 	}
 
 	static void reload() {

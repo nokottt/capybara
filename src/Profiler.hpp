@@ -10,6 +10,10 @@ namespace capybara {
 
 struct FrameMetrics {
 	double frameMs = 0.0;
+	double drawSceneMs = 0.0;
+	double postProcessMs = 0.0;
+	double swapBuffersMs = 0.0;
+	double pacerMs = 0.0;
 	double gameUpdateMs = 0.0;
 	double moveActionsMs = 0.0;
 	double areaActionsMs = 0.0;
@@ -29,7 +33,9 @@ struct FrameMetrics {
 	uint32_t gpuInstanced = 0;
 	uint32_t skippedVirt = 0;
 	uint32_t fastTransforms = 0;
+	uint32_t fallbackTransforms = 0;
 	uint32_t hsvHits = 0;
+	uint32_t hsvMisses = 0;
 	uint32_t mtJobs = 0;
 };
 
@@ -42,6 +48,10 @@ public:
 	void beginFrame();
 	void endFrame();
 
+	void addDrawScene(double ms) { m_cur.drawSceneMs += ms; }
+	void addPostProcess(double ms) { m_cur.postProcessMs += ms; }
+	void addSwapBuffers(double ms) { m_cur.swapBuffersMs += ms; }
+	void addPacer(double ms) { m_cur.pacerMs += ms; }
 	void addGameUpdate(double ms) { m_cur.gameUpdateMs += ms; }
 	void addMoveActions(double ms) { m_cur.moveActionsMs += ms; }
 	void addAreaActions(double ms) { m_cur.areaActionsMs += ms; }
@@ -67,7 +77,9 @@ public:
 	}
 	void addSkippedVirt(uint32_t n) { m_cur.skippedVirt += n; }
 	void addFastTransforms(uint32_t n) { m_cur.fastTransforms += n; }
+	void addFallbackTransforms(uint32_t n) { m_cur.fallbackTransforms += n; }
 	void incHsvHit() { m_cur.hsvHits++; }
+	void incHsvMiss() { m_cur.hsvMisses++; }
 	void incMtJob() { m_cur.mtJobs++; }
 
 	void attachOverlay(cocos2d::CCNode* parent);

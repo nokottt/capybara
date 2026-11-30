@@ -143,6 +143,7 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 
 	uint32_t skipped = 0;
 	uint32_t fastTransformed = 0;
+	uint32_t fallbackTransformed = 0;
 	uint32_t minDirtyIdx = std::numeric_limits<uint32_t>::max();
 	uint32_t maxDirtyIdx = 0;
 
@@ -200,6 +201,7 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 			for (uint32_t idx : bucket.fallbackIndices) {
 				auto* sp = static_cast<CCSprite*>(arr[idx]);
 				sp->updateTransform();
+				fallbackTransformed++;
 				totalDirty++;
 				const uint32_t aidx = sp->m_uAtlasIndex;
 				if (aidx < atlasCap) {
@@ -237,6 +239,7 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 					if (aidx > maxDirtyIdx) maxDirtyIdx = aidx;
 				} else {
 					sp->updateTransform();
+					fallbackTransformed++;
 					const uint32_t aidx = sp->m_uAtlasIndex;
 					if (aidx < atlasCap) {
 						if (aidx < minDirtyIdx) minDirtyIdx = aidx;
@@ -257,6 +260,9 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 	}
 	if (fastTransformed > 0) {
 		Profiler::get().addFastTransforms(fastTransformed);
+	}
+	if (fallbackTransformed > 0) {
+		Profiler::get().addFallbackTransforms(fallbackTransformed);
 	}
 
 	// Pass exact modified quad index span ONLY when no external mutations (updateColor/insertQuad) occurred!

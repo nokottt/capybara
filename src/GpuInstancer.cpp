@@ -76,6 +76,19 @@ T loadInstProc(const char* name) {
 	return reinterpret_cast<T>(wglGetProcAddress(name));
 }
 #elif defined(GEODE_IS_ANDROID)
+#ifndef GL_MAP_WRITE_BIT
+#define GL_MAP_WRITE_BIT 0x0002
+#endif
+#ifndef GL_MAP_UNSYNCHRONIZED_BIT
+#define GL_MAP_UNSYNCHRONIZED_BIT 0x0020
+#endif
+using PFN_glMapBufferRange = void* (*)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
+using PFN_glUnmapBuffer = GLboolean (*)(GLenum target);
+PFN_glMapBufferRange fnGlesMapBufferRange = nullptr;
+PFN_glUnmapBuffer fnGlesUnmapBuffer = nullptr;
+constexpr size_t kGlesRingBytes = 512u * 1024u; // 512 KB pre-allocated unsynchronized ring (0 ION allocations!)
+size_t g_glesRingOffset = 0;
+
 template <typename T>
 T loadInstProc(const char* name) {
 	return reinterpret_cast<T>(eglGetProcAddress(name));
@@ -295,12 +308,19 @@ void GpuInstancer::ensureInitialized() {
 		}
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
+#elif defined(GEODE_IS_ANDROID)
+	fnGlesMapBufferRange = loadInstProc<PFN_glMapBufferRange>("glMapBufferRange");
+	fnGlesUnmapBuffer = loadInstProc<PFN_glUnmapBuffer>("glUnmapBuffer");
+	glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+	glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(kGlesRingBytes), nullptr, GL_STREAM_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	g_glesRingOffset = 0;
 #endif
 
 	m_ready = true;
 	log::info(
 		"[Capybara] GpuInstancer ready (Instanced Particles | Storage: {})",
-		m_persistent ? "GL4.4 Persistent 12MB" : "GL3/GLES3 Orphaned VBO"
+		m_persistent ? "GL4.4 Persistent 12MB" : "GLES3 512KB Unsync Ring"
 	);
 #endif
 }
@@ -437,9 +457,6 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 	kmGLGetMatrix(KM_GL_MODELVIEW, &matMV);
 	kmMat4Multiply(&matMVP, &matP, &matMV);
 
-	GLint prevProg = 0;
-	glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
-
 	ccGLEnable(ps->m_eGLServerState);
 	ccGLBlendFunc(ps->m_tBlendFunc.src, ps->m_tBlendFunc.dst);
 	ccGLBindTexture2D(ps->m_pTexture->getName());
@@ -452,8 +469,35 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 
 	glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
 	if (!m_persistent) {
+#ifdef GEODE_IS_ANDROID
+		if (fnGlesMapBufferRange && fnGlesUnmapBuffer && bytesNeeded <= kGlesRingBytes) {
+			size_t aligned = (g_glesRingOffset + 63u) & ~63u;
+			if (aligned + bytesNeeded > kGlesRingBytes) {
+				aligned = 0;
+			}
+			void* mapped = fnGlesMapBufferRange(
+				GL_ARRAY_BUFFER,
+				static_cast<GLintptr>(aligned),
+				static_cast<GLsizeiptr>(bytesNeeded),
+				GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT
+			);
+			if (mapped) {
+				std::memcpy(mapped, s_staging.data(), bytesNeeded);
+				fnGlesUnmapBuffer(GL_ARRAY_BUFFER);
+				drawByteOffset = static_cast<uintptr_t>(aligned);
+				g_glesRingOffset = aligned + bytesNeeded;
+			} else {
+				glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytesNeeded), s_staging.data());
+				drawByteOffset = 0;
+			}
+		} else {
+			glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytesNeeded), s_staging.data());
+			drawByteOffset = 0;
+		}
+#else
 		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytesNeeded), nullptr, GL_STREAM_DRAW);
 		glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytesNeeded), s_staging.data());
+#endif
 	}
 
 	constexpr GLsizei stride = static_cast<GLsizei>(sizeof(ParticleInstance));
@@ -464,12 +508,12 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 
 	fnDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(count));
 
-	// 100% bulletproof GL/GLES state restore
+	// 100% bulletproof GL/GLES state restore (zero glGetIntegerv stall!)
 	fnVertexAttribDivisor(0, 0);
 	fnVertexAttribDivisor(1, 0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-	glUseProgram(static_cast<GLuint>(prevProg));
+	ccGLUseProgram(0);
 
 	Profiler::get().incGpuInstanced(count);
 	return true;

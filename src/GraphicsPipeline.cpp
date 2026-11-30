@@ -7,6 +7,10 @@
 #include <cmath>
 #include <unordered_set>
 
+#ifdef GEODE_IS_ANDROID
+#include <EGL/egl.h>
+#endif
+
 using namespace geode::prelude;
 
 #ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
@@ -27,6 +31,11 @@ namespace capybara {
 namespace {
 std::unordered_set<GLuint> g_anisoApplied;
 int g_lastAnisoSetting = -1;
+
+#ifdef GEODE_IS_ANDROID
+using PFN_glInvalidateFramebuffer = void (*)(GLenum target, GLsizei numAttachments, const GLenum* attachments);
+PFN_glInvalidateFramebuffer fnInvalidateFramebuffer = nullptr;
+#endif
 
 #ifdef GEODE_IS_ANDROID
 const char* kRcasVert = R"GLSL(#version 300 es
@@ -262,6 +271,9 @@ void GraphicsPipeline::ensureInitialized() {
 	}
 
 #if defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_ANDROID)
+#ifdef GEODE_IS_ANDROID
+	fnInvalidateFramebuffer = reinterpret_cast<PFN_glInvalidateFramebuffer>(eglGetProcAddress("glInvalidateFramebuffer"));
+#endif
 	if (HardwareRouter::get().glMajor() >= 3) {
 		m_rcasReady = compileRcasProgram();
 		if (m_rcasReady) {
@@ -388,22 +400,26 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 	}
 	m_postProcessedThisFrame = true;
 
-	int sharpPct = Settings::rcasSharpening.load(std::memory_order_relaxed);
+	int sharpPct = Settings::effectiveRcasSharpening();
 
 	// Case 1: Active FSR Render Scale FBO pass -> single-pass upscale + RCAS directly into backbuffer!
 	if (m_scalePassActive) {
 		m_scalePassActive = false;
 
+#ifdef GEODE_IS_ANDROID
+		// Adreno/Mali TBDR optimization: discard Depth/Stencil from GMEM so GPU does NOT resolve it to DDR!
+		if (fnInvalidateFramebuffer) {
+			const GLenum dsAttach = GL_DEPTH_STENCIL_ATTACHMENT;
+			fnInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &dsAttach);
+		}
+#endif
+
 		glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_prevFbo));
 		glViewport(m_fullViewport[0], m_fullViewport[1], m_fullViewport[2], m_fullViewport[3]);
 
-		GLint prevProg = 0;
-		GLint prevActiveTex = 0;
 		GLboolean blendEnabled = glIsEnabled(GL_BLEND);
 		GLboolean depthEnabled = glIsEnabled(GL_DEPTH_TEST);
 		GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
-		glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
-		glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActiveTex);
 
 		if (blendEnabled) glDisable(GL_BLEND);
 		if (depthEnabled) glDisable(GL_DEPTH_TEST);
@@ -412,8 +428,8 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 		glActiveTexture(GL_TEXTURE0);
 		ccGLBindTexture2D(m_scaleColorTex);
 
-		// Auto-apply subtle 25% RCAS during upscaling if user left RCAS at 0% so scaled frames stay crisp!
-		float effSharp = (sharpPct > 0) ? (static_cast<float>(sharpPct) / 100.0f) : 0.25f;
+		// Respect 0% RCAS as ultra-fast 1-tap bilinear upscale (5x fewer texture fetches on mobile GPU!)
+		float effSharp = static_cast<float>(sharpPct) / 100.0f;
 
 		glUseProgram(m_rcasProgram);
 		glUniform1i(m_uTexLoc, 0);
@@ -424,11 +440,10 @@ void GraphicsPipeline::endScaledPassAndPostProcess() {
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 
-		glUseProgram(static_cast<GLuint>(prevProg));
+		ccGLUseProgram(0);
 		if (blendEnabled) glEnable(GL_BLEND);
 		if (depthEnabled) glEnable(GL_DEPTH_TEST);
 		if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
-		glActiveTexture(static_cast<GLenum>(prevActiveTex));
 		ccGLBindTexture2D(0);
 		return;
 	}

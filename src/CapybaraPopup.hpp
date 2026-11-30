@@ -55,6 +55,7 @@ private:
 	void onToggleHideButtons(cocos2d::CCObject* sender);
 	void onToggleTurboNoGlow(cocos2d::CCObject* sender);
 	void onToggleTurboNoAdditive(cocos2d::CCObject* sender);
+	void onToggleStockBypass(cocos2d::CCObject* sender);
 	void onToggleProfiler(cocos2d::CCObject* sender);
 	void onToggleCompact(cocos2d::CCObject* sender);
 	void onCycleRenderScale(cocos2d::CCObject* sender);

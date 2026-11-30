@@ -251,7 +251,7 @@ protected:
 		auto& gl = GLAccelerator::get();
 		auto& hw = HardwareRouter::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.8.1 Universal FSR & Turbo A/B Benchmark ===\n"
+			"=== Capybara v0.8.2 Universal FSR & Turbo A/B Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
 			"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
 			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
@@ -453,7 +453,7 @@ void BenchmarkManager::finishLevelBenchmark() {
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v0.8.1 Universal FSR & Turbo Level Benchmark ===\n"
+		"=== Capybara v0.8.2 Universal FSR & Turbo Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
 		"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
