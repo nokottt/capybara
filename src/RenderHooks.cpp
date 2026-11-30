@@ -1,5 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCDirector.hpp>
+#include <Geode/modify/CCEGLView.hpp>
+#include <Geode/modify/CCEGLViewProtocol.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCParticleSystem.hpp>
@@ -37,7 +39,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.8.0 Universal FSR & Turbo Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.8.1 Universal FSR & Turbo Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -201,6 +203,48 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 // =====================================================================
 // 2. Frame Lifecycle, FSR Render Scaler, GPU Rings, RCAS & Frame Pacer
 // =====================================================================
+class $modify(CapybaraEGLView, CCEGLView) {
+	void swapBuffers() {
+		// Upscale & RCAS right BEFORE presenting the frame -> 0-frame latency!
+		GraphicsPipeline::get().endScaledPassAndPostProcess();
+		CCEGLView::swapBuffers();
+	}
+
+#ifdef GEODE_IS_WINDOWS
+	void setViewPortInPoints(float x, float y, float w, float h) {
+		CCEGLView::setViewPortInPoints(x, y, w, h);
+		if (GraphicsPipeline::get().isScalePassActive()) {
+			GraphicsPipeline::get().scaleCurrentViewport();
+		}
+	}
+
+	void setScissorInPoints(float x, float y, float w, float h) {
+		CCEGLView::setScissorInPoints(x, y, w, h);
+		if (GraphicsPipeline::get().isScalePassActive()) {
+			GraphicsPipeline::get().scaleCurrentScissor();
+		}
+	}
+#endif
+};
+
+#ifdef GEODE_IS_ANDROID
+class $modify(CapybaraEGLViewProtocol, CCEGLViewProtocol) {
+	void setViewPortInPoints(float x, float y, float w, float h) {
+		CCEGLViewProtocol::setViewPortInPoints(x, y, w, h);
+		if (GraphicsPipeline::get().isScalePassActive()) {
+			GraphicsPipeline::get().scaleCurrentViewport();
+		}
+	}
+
+	void setScissorInPoints(float x, float y, float w, float h) {
+		CCEGLViewProtocol::setScissorInPoints(x, y, w, h);
+		if (GraphicsPipeline::get().isScalePassActive()) {
+			GraphicsPipeline::get().scaleCurrentScissor();
+		}
+	}
+};
+#endif
+
 class $modify(CapybaraDirector, CCDirector) {
 	void drawScene() {
 		Profiler::get().beginFrame();
@@ -211,6 +255,7 @@ class $modify(CapybaraDirector, CCDirector) {
 
 		CCDirector::drawScene();
 
+		// Safety net if swapBuffers was skipped on a frame
 		GraphicsPipeline::get().endScaledPassAndPostProcess();
 		GpuInstancer::get().endFrame();
 		GLAccelerator::get().endFrame();

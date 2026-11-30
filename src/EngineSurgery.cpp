@@ -2,6 +2,7 @@
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
 #include "Profiler.hpp"
+#include "SimdMath.hpp"
 #include "WorkerPool.hpp"
 
 #include <algorithm>
@@ -23,6 +24,32 @@ using namespace geode::prelude;
 namespace capybara {
 
 namespace {
+// 100% safe, zero-overhead inline cull for hidden or zero-alpha leaf sprites.
+// NEVER checks m_bShouldBeHidden (Cocos2d-x only clears it inside updateTransform()).
+// For _displayedOpacity == 0, keeps sp->m_bDirty intact so the instant opacity becomes > 0,
+// its exact position is recomputed on that very frame (0% stale-position artifacts!).
+inline bool tryCullInvisibleLeaf(CCSprite* sp, ccV3F_C4B_T2F_Quad const* atlasQuads, unsigned int atlasCap) {
+	if (sp->m_bHasChildren || !atlasQuads || sp->m_uAtlasIndex >= atlasCap) {
+		return false;
+	}
+	auto const& aq = atlasQuads[sp->m_uAtlasIndex];
+	if (!sp->m_bVisible || sp->m_bDontDraw) {
+		if (SimdMath::isQuadZeroed(aq)) {
+			sp->m_bDirty = false;
+			sp->m_bRecursiveDirty = false;
+			sp->m_bTransformDirty = false;
+			return true;
+		}
+		return false;
+	}
+	if (sp->_displayedOpacity == 0) {
+		if ((aq.bl.colors.a | aq.br.colors.a | aq.tl.colors.a | aq.tr.colors.a) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // 100% bit-exact, thread-safe inline fast transform for simple non-rotated, non-skewed, visible leaf sprites!
 // Any sprite with rotation, skew, children, vertex-mod, RobTop 2.2 extra offsets, or hidden/waking state
 // falls back to vanilla CCSprite::updateTransform() on the main thread.
@@ -119,8 +146,8 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 	uint32_t minDirtyIdx = std::numeric_limits<uint32_t>::max();
 	uint32_t maxDirtyIdx = 0;
 
-	// For huge batches (>= 2048 sprites), run parallel dirty-scan + parallel fast leaf transforms across CPU WorkerPool!
-	if (count >= 2048u && Settings::useCpuMultiThread()) {
+	// For huge batches (>= 4096 sprites), run parallel dirty-scan + parallel fast leaf transforms across CPU WorkerPool!
+	if (count >= 4096u && Settings::useCpuMultiThread()) {
 		static constexpr size_t kMaxBuckets = 8;
 		struct WorkerBucket {
 			std::vector<uint32_t> fallbackIndices;
@@ -148,6 +175,9 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 				}
 				if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren ||
 				    sp->m_bTransformDirty || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
+					if (tryCullInvisibleLeaf(sp, atlasQuads, atlasCap)) {
+						continue;
+					}
 					if (tryFastLeafTransform(sp, atlasQuads, atlasCap)) {
 						bucket.fastCount++;
 						const uint32_t aidx = sp->m_uAtlasIndex;
@@ -196,6 +226,10 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 			}
 			if (sp->m_bDirty || sp->m_bRecursiveDirty || sp->m_bHasChildren ||
 			    sp->m_bTransformDirty || sp->m_bPositionDirty || sp->m_bAdditionalTransformDirty) {
+				if (tryCullInvisibleLeaf(sp, atlasQuads, atlasCap)) {
+					skipped++;
+					continue;
+				}
 				if (tryFastLeafTransform(sp, atlasQuads, atlasCap)) {
 					fastTransformed++;
 					const uint32_t aidx = sp->m_uAtlasIndex;

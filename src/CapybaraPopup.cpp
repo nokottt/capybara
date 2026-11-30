@@ -195,7 +195,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} потоков {} · v0.8.0",
+		"{} · {} · {} потоков {} · v0.8.1",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);

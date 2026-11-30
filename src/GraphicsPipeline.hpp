@@ -13,6 +13,8 @@ public:
 	// FBO Render Resolution Scaling (FSR-style downscale + single-pass RCAS upscale)
 	void beginScaledPass();
 	void reapplyScaledViewport();
+	void scaleCurrentViewport();
+	void scaleCurrentScissor();
 	void endScaledPassAndPostProcess();
 
 	void applyAnisotropy(GLuint textureId);
@@ -51,8 +53,11 @@ private:
 
 	// Per-frame saved state for active scaled pass
 	bool m_scalePassActive = false;
+	bool m_postProcessedThisFrame = false;
 	GLint m_prevFbo = 0;
 	GLint m_fullViewport[4] = { 0, 0, 0, 0 };
+	float m_scaleRatioX = 1.0f;
+	float m_scaleRatioY = 1.0f;
 };
 
 } // namespace capybara

@@ -425,6 +425,12 @@ bool GLAccelerator::tryDrawParticleQuads(CCParticleSystemQuad* ps) {
 }
 
 void GLAccelerator::tryOrphanAtlas(CCTextureAtlas* atlas) {
+#ifdef GEODE_IS_ANDROID
+	// Never re-allocate large VBOs via glBufferData(nullptr) on mobile tiled GPUs (Adreno/Mali):
+	// it causes ~300+ MB/s ION/DMA allocations and severe driver stalls! Use Dirty-Range SubData instead.
+	(void)atlas;
+	return;
+#else
 	if (!Settings::useGpuRing()) {
 		return;
 	}
@@ -446,6 +452,7 @@ void GLAccelerator::tryOrphanAtlas(CCTextureAtlas* atlas) {
 	);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	Profiler::get().incGpuOrphanUpload();
+#endif
 }
 
 } // namespace capybara

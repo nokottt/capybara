@@ -6,7 +6,7 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.8.0",
+	"version": "v0.8.1",
 	"developer": "nokottt",
 	"description": "Universal Win64 + Android64 Hybrid CPU+GPU optimizer, FSR Render Scaler, Turbo FPS Visual Trim, OBS Frame Pacer & benchmark suite for Geometry Dash.",
 	"resources": {

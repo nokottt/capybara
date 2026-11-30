@@ -118,8 +118,15 @@ void FramePacer::paceFrame() {
 	auto targetTime = m_lastFrameEnd + std::chrono::nanoseconds(static_cast<int64_t>(targetNs));
 
 	if (now < targetTime) {
-		// Coarse sleep while > 1.8 ms remain, then ultra-accurate spin-wait for rock-solid OBS frame pacing!
 		auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(targetTime - now).count();
+#ifdef GEODE_IS_ANDROID
+		// On mobile, use pure sleep without busy spin-wait to prevent CPU overheating & thermal throttling!
+		if (remaining > 500) {
+			std::this_thread::sleep_for(std::chrono::microseconds(remaining - 200));
+		}
+		m_lastFrameEnd = std::chrono::steady_clock::now();
+#else
+		// On desktop, coarse sleep + short spin-wait gives ±0.05ms rock-solid OBS frame pacing!
 		if (remaining > 1800) {
 			std::this_thread::sleep_for(std::chrono::microseconds(remaining - 1500));
 		}
@@ -127,6 +134,7 @@ void FramePacer::paceFrame() {
 			CAPYBARA_SPIN_PAUSE();
 		}
 		m_lastFrameEnd = targetTime;
+#endif
 	} else {
 		m_lastFrameEnd = now;
 	}

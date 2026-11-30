@@ -212,7 +212,7 @@ void Profiler::updateOverlayText() {
 
 	std::string header = benching
 		? fmt::format("REC BENCH {:.1f}s | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
-		: fmt::format("Capybara v0.8.0 | {}", tier);
+		: fmt::format("Capybara v0.8.1 | {}", tier);
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 206.f, 38.f });

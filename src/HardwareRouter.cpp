@@ -163,11 +163,12 @@ void HardwareRouter::applyAutoTune() {
 		mod->setSettingValue<int64_t>("shader-res-scale", 100);
 		mod->setSettingValue<int64_t>("anisotropy-level", 16);
 	} else if (m_tier == HardwareTier::MobileHybrid) {
-		// Tuned for flagship Android ARM64 SoCs (Snapdragon 8s Gen 3 / Adreno 735, etc.)
+		// Tuned for flagship Android ARM64 SoCs (Snapdragon 8s Gen 3 / Adreno 735):
+		// Keep cpu-multithread OFF on big.LITTLE to avoid slow-core spin-wait stutters & thermal throttling!
 		mod->setSettingValue<bool>("gpu-ring-buffer", true);
 		mod->setSettingValue<bool>("dirty-range-upload", true);
 		mod->setSettingValue<bool>("gpu-instancing", m_hasGL33Instancing);
-		mod->setSettingValue<bool>("cpu-multithread", true);
+		mod->setSettingValue<bool>("cpu-multithread", false);
 		mod->setSettingValue<bool>("batch-fastdraw", true);
 		mod->setSettingValue<bool>("hsv-color-cache", true);
 		mod->setSettingValue<bool>("fast-z-sort", true);

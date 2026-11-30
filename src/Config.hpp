@@ -131,6 +131,16 @@ struct Settings {
 	static void init() {
 		reload();
 
+#ifdef GEODE_IS_ANDROID
+		// On Android big.LITTLE CPUs, single-threaded NEON batch fast-path beats cross-core spin-waits.
+		if (auto* mod = geode::Mod::get()) {
+			if (!mod->getSavedValue<bool>("android-v081-mt-default", false)) {
+				mod->setSavedValue<bool>("android-v081-mt-default", true);
+				setBool("cpu-multithread", cpuMultiThread, false);
+			}
+		}
+#endif
+
 		geode::listenForSettingChanges<bool>("profiler-overlay", [](bool v) { profilerOverlay.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("profiler-compact", [](bool v) { profilerCompact.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("gpu-ring-buffer", [](bool v) { gpuRingBuffer.store(v, std::memory_order_relaxed); });
@@ -184,7 +194,11 @@ struct Settings {
 		setBool("gpu-ring-buffer", gpuRingBuffer, true);
 		setBool("dirty-range-upload", dirtyRangeUpload, true);
 		setBool("gpu-instancing", gpuInstancing, true);
+#ifdef GEODE_IS_ANDROID
+		setBool("cpu-multithread", cpuMultiThread, false);
+#else
 		setBool("cpu-multithread", cpuMultiThread, true);
+#endif
 		setBool("batch-fastdraw", batchFastDraw, true);
 		setBool("hsv-color-cache", hsvColorCache, true);
 		setBool("fast-z-sort", fastZSort, true);

@@ -77,10 +77,10 @@ void WorkerPool::shutdown() {
 void WorkerPool::workerLoop(uint32_t workerIdx) {
 	uint64_t seenGen = 0;
 	for (;;) {
-		// Fast lock-free spin phase (~20-40us) so back-to-back jobs inside a frame wake in ~50ns with 0 OS syscalls!
+		// Short lock-free spin phase before sleeping on CV (keeps latency low without burning power)
 		uint64_t curGen = m_generation.load(std::memory_order_acquire);
 		if (curGen == seenGen && !m_stop.load(std::memory_order_acquire)) {
-			for (int spin = 0; spin < 2000; ++spin) {
+			for (int spin = 0; spin < 400; ++spin) {
 				CAPYBARA_CPU_PAUSE();
 				curGen = m_generation.load(std::memory_order_acquire);
 				if (curGen != seenGen || m_stop.load(std::memory_order_acquire)) {

@@ -4,6 +4,7 @@
 #include "HardwareRouter.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 
 using namespace geode::prelude;
@@ -295,6 +296,7 @@ void GraphicsPipeline::applyAnisotropy(GLuint textureId) {
 
 void GraphicsPipeline::beginScaledPass() {
 	m_scalePassActive = false;
+	m_postProcessedThisFrame = false;
 
 	int scalePct = Settings::effectiveRenderScale();
 	if (scalePct >= 100) {
@@ -310,6 +312,11 @@ void GraphicsPipeline::beginScaledPass() {
 		return;
 	}
 
+	// Ensure GL_VIEWPORT reflects the canonical full-screen viewport before sampling it
+	if (auto* dir = CCDirector::sharedDirector()) {
+		dir->setViewport();
+	}
+
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
 	glGetIntegerv(GL_VIEWPORT, m_fullViewport);
 	if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) {
@@ -323,8 +330,12 @@ void GraphicsPipeline::beginScaledPass() {
 		return;
 	}
 
+	m_scaleRatioX = static_cast<float>(m_scaledW) / static_cast<float>(m_fullViewport[2]);
+	m_scaleRatioY = static_cast<float>(m_scaledH) / static_cast<float>(m_fullViewport[3]);
+
 	glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
 	glViewport(0, 0, m_scaledW, m_scaledH);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 	m_scalePassActive = true;
 }
 
@@ -335,7 +346,48 @@ void GraphicsPipeline::reapplyScaledViewport() {
 	}
 }
 
+void GraphicsPipeline::scaleCurrentViewport() {
+	if (!m_scalePassActive || m_scaleFbo == 0) {
+		return;
+	}
+	GLint curFbo = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFbo);
+	if (static_cast<GLuint>(curFbo) != m_scaleFbo) {
+		return;
+	}
+	GLint vp[4] = { 0, 0, 0, 0 };
+	glGetIntegerv(GL_VIEWPORT, vp);
+	GLint sx = static_cast<GLint>(std::lround(static_cast<float>(vp[0] - m_fullViewport[0]) * m_scaleRatioX));
+	GLint sy = static_cast<GLint>(std::lround(static_cast<float>(vp[1] - m_fullViewport[1]) * m_scaleRatioY));
+	GLsizei sw = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(static_cast<float>(vp[2]) * m_scaleRatioX)));
+	GLsizei sh = std::max<GLsizei>(1, static_cast<GLsizei>(std::lround(static_cast<float>(vp[3]) * m_scaleRatioY)));
+	glViewport(sx, sy, sw, sh);
+}
+
+void GraphicsPipeline::scaleCurrentScissor() {
+	if (!m_scalePassActive || m_scaleFbo == 0) {
+		return;
+	}
+	GLint curFbo = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFbo);
+	if (static_cast<GLuint>(curFbo) != m_scaleFbo) {
+		return;
+	}
+	GLint sc[4] = { 0, 0, 0, 0 };
+	glGetIntegerv(GL_SCISSOR_BOX, sc);
+	GLint sx = static_cast<GLint>(std::lround(static_cast<float>(sc[0] - m_fullViewport[0]) * m_scaleRatioX));
+	GLint sy = static_cast<GLint>(std::lround(static_cast<float>(sc[1] - m_fullViewport[1]) * m_scaleRatioY));
+	GLsizei sw = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(static_cast<float>(sc[2]) * m_scaleRatioX)));
+	GLsizei sh = std::max<GLsizei>(0, static_cast<GLsizei>(std::lround(static_cast<float>(sc[3]) * m_scaleRatioY)));
+	glScissor(sx, sy, sw, sh);
+}
+
 void GraphicsPipeline::endScaledPassAndPostProcess() {
+	if (m_postProcessedThisFrame) {
+		return;
+	}
+	m_postProcessedThisFrame = true;
+
 	int sharpPct = Settings::rcasSharpening.load(std::memory_order_relaxed);
 
 	// Case 1: Active FSR Render Scale FBO pass -> single-pass upscale + RCAS directly into backbuffer!
