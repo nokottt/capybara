@@ -12,6 +12,8 @@
 #else
 #define CAPYBARA_SPIN_PAUSE() YieldProcessor()
 #endif
+#elif defined(__aarch64__)
+#define CAPYBARA_SPIN_PAUSE() asm volatile("yield" ::: "memory")
 #else
 #define CAPYBARA_SPIN_PAUSE() std::this_thread::yield()
 #endif

@@ -1,5 +1,6 @@
 #include "GraphicsPipeline.hpp"
 #include "Config.hpp"
+#include "HardwareRouter.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -19,6 +20,49 @@ namespace {
 std::unordered_set<GLuint> g_anisoApplied;
 int g_lastAnisoSetting = -1;
 
+#ifdef GEODE_IS_ANDROID
+const char* kRcasVert = R"GLSL(#version 300 es
+precision highp float;
+out vec2 vUV;
+void main() {
+    vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+    vUV = pos * 0.5 + 0.5;
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+)GLSL";
+
+const char* kRcasFrag = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 FragColor;
+
+uniform sampler2D uTex;
+uniform float uSharpness;
+uniform vec2 uTexelSize;
+
+void main() {
+    vec3 c = texture(uTex, vUV).rgb;
+    vec3 n = texture(uTex, vUV + vec2(0.0, uTexelSize.y)).rgb;
+    vec3 s = texture(uTex, vUV - vec2(0.0, uTexelSize.y)).rgb;
+    vec3 e = texture(uTex, vUV + vec2(uTexelSize.x, 0.0)).rgb;
+    vec3 w = texture(uTex, vUV - vec2(uTexelSize.x, 0.0)).rgb;
+
+    vec3 mnRGB = min(min(min(n, s), min(e, w)), c);
+    vec3 mxRGB = max(max(max(n, s), max(e, w)), c);
+
+    vec3 rcpMx = 1.0 / max(mxRGB, vec3(0.0001));
+    vec3 amp = clamp(min(mnRGB, 2.0 - mxRGB) * rcpMx, 0.0, 1.0);
+    amp = sqrt(amp);
+
+    float peak = -1.0 / mix(8.0, 5.0, clamp(uSharpness, 0.0, 1.0));
+    vec3 weight = amp * peak;
+    vec3 rcpWeight = 1.0 / (1.0 + 4.0 * weight);
+
+    vec3 outRGB = clamp(((n + s + e + w) * weight + c) * rcpWeight, 0.0, 1.0);
+    FragColor = vec4(outRGB, 1.0);
+}
+)GLSL";
+#else
 const char* kRcasVert = R"GLSL(
 #version 330 core
 out vec2 vUV;
@@ -63,6 +107,7 @@ void main() {
     FragColor = vec4(outRGB, 1.0);
 }
 )GLSL";
+#endif
 
 GLuint compileShader(GLenum type, const char* src) {
 	GLuint sh = glCreateShader(type);
@@ -117,7 +162,6 @@ bool GraphicsPipeline::compileRcasProgram() {
 	m_uSharpnessLoc = glGetUniformLocation(prog, "uSharpness");
 	m_uTexelSizeLoc = glGetUniformLocation(prog, "uTexelSize");
 
-	glGenVertexArrays(1, &m_dummyVAO);
 	glGenTextures(1, &m_copyTex);
 	return true;
 }
@@ -128,6 +172,8 @@ void GraphicsPipeline::ensureInitialized() {
 	}
 	m_initialized = true;
 
+	HardwareRouter::get().detectGL();
+
 	while (glGetError() != GL_NO_ERROR) {}
 	GLfloat maxA = 1.0f;
 	glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxA);
@@ -135,10 +181,12 @@ void GraphicsPipeline::ensureInitialized() {
 		m_maxAniso = maxA;
 	}
 
-#ifdef GEODE_IS_WINDOWS
-	m_rcasReady = compileRcasProgram();
-	if (m_rcasReady) {
-		log::info("[Capybara] FidelityFX RCAS post-sharpening ready (max anisotropy: {:.0f}x).", m_maxAniso);
+#if defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_ANDROID)
+	if (HardwareRouter::get().glMajor() >= 3) {
+		m_rcasReady = compileRcasProgram();
+		if (m_rcasReady) {
+			log::info("[Capybara] FidelityFX RCAS post-sharpening ready (max anisotropy: {:.0f}x).", m_maxAniso);
+		}
 	}
 #endif
 }
@@ -199,7 +247,8 @@ void GraphicsPipeline::applyPostProcess() {
 	if (w != m_copyW || h != m_copyH) {
 		m_copyW = w;
 		m_copyH = h;
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+		// GL_RGBA works cleanly across Desktop OpenGL AND Mobile OpenGL ES (Adreno/Mali)!
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

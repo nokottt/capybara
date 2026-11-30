@@ -15,6 +15,9 @@ jobs:
           - name: Windows
             os: windows-2022
             target: Win64
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
 
     name: ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
@@ -40,5 +43,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Capybara-Win64-Geode
+          name: Capybara-Universal-Win64-Android64-Geode
           path: ${{ steps.build.outputs.build-output }}

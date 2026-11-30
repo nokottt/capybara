@@ -211,8 +211,8 @@ void Profiler::updateOverlayText() {
 	auto winSize = CCDirector::sharedDirector()->getWinSize();
 
 	std::string header = benching
-		? fmt::format("REC BENCH {:.1f}s [F10] | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
-		: fmt::format("Capybara v0.6.2 [F8/F9/F10] | {}", tier);
+		? fmt::format("REC BENCH {:.1f}s | {}", BenchmarkManager::get().levelBenchRemainingSec(), tier)
+		: fmt::format("Capybara v0.7.0 | {}", tier);
 
 	if (compact) {
 		m_overlayBg->setContentSize({ 206.f, 38.f });

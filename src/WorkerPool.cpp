@@ -8,6 +8,8 @@
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 #include <immintrin.h>
 #define CAPYBARA_CPU_PAUSE() _mm_pause()
+#elif defined(__aarch64__)
+#define CAPYBARA_CPU_PAUSE() asm volatile("yield" ::: "memory")
 #else
 #define CAPYBARA_CPU_PAUSE() std::this_thread::yield()
 #endif

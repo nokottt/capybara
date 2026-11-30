@@ -31,7 +31,6 @@ private:
 	GLuint m_copyTex = 0;
 	GLsizei m_copyW = 0;
 	GLsizei m_copyH = 0;
-	GLuint m_dummyVAO = 0;
 };
 
 } // namespace capybara

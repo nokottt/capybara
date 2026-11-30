@@ -7,6 +7,10 @@
 #include <cstdio>
 #include <thread>
 
+#ifdef GEODE_IS_ANDROID
+#include <EGL/egl.h>
+#endif
+
 using namespace geode::prelude;
 
 namespace capybara {
@@ -30,6 +34,7 @@ const char* HardwareRouter::tierName() const {
 	switch (m_tier) {
 		case HardwareTier::UltraHybrid:   return "Ultra Hybrid";
 		case HardwareTier::Balanced:      return "Balanced";
+		case HardwareTier::MobileHybrid:  return "Mobile Hybrid";
 		case HardwareTier::EcoIntegrated: return "Eco / iGPU";
 		default:                          return "Detecting";
 	}
@@ -43,12 +48,24 @@ void HardwareRouter::detectGL() {
 
 	unsigned int hw = std::thread::hardware_concurrency();
 	m_cpuThreads = (hw > 0) ? hw : 4u;
+
+#ifdef GEODE_IS_ANDROID
+	// On Android big.LITTLE SoCs (e.g. Snapdragon 8s Gen 3), cap at 4 workers to avoid thermal throttling
+	if (m_cpuThreads >= 6u) {
+		m_recommendedWorkers = 4u;
+	} else if (m_cpuThreads >= 4u) {
+		m_recommendedWorkers = 2u;
+	} else {
+		m_recommendedWorkers = 1u;
+	}
+#else
 	// Leave 2 threads free for GD main thread + FMOD audio + OS/OBS
 	if (m_cpuThreads >= 4u) {
 		m_recommendedWorkers = std::clamp(m_cpuThreads - 2u, 2u, 6u);
 	} else {
 		m_recommendedWorkers = 1u;
 	}
+#endif
 
 	if (auto* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) {
 		m_gpuRenderer = r;
@@ -58,8 +75,13 @@ void HardwareRouter::detectGL() {
 	}
 	if (auto* ver = reinterpret_cast<const char*>(glGetString(GL_VERSION))) {
 		m_glVersion = ver;
+		// Works for BOTH desktop ("4.6.0 NVIDIA...") and mobile ("OpenGL ES 3.2 V@0762...")
+		const char* p = ver;
+		while (*p && !std::isdigit(static_cast<unsigned char>(*p))) {
+			++p;
+		}
 		int maj = 0, min = 0;
-		if (std::sscanf(ver, "%d.%d", &maj, &min) == 2) {
+		if (*p && std::sscanf(p, "%d.%d", &maj, &min) == 2) {
 			m_glMajor = maj;
 			m_glMinor = min;
 		}
@@ -74,11 +96,24 @@ void HardwareRouter::detectGL() {
 	bool hasDrawInst = wglGetProcAddress("glDrawArraysInstanced") != nullptr;
 	bool hasDivisor = wglGetProcAddress("glVertexAttribDivisor") != nullptr;
 	m_hasGL33Instancing = hasDrawInst && hasDivisor && (m_glMajor > 3 || (m_glMajor == 3 && m_glMinor >= 3));
+#elif defined(GEODE_IS_ANDROID)
+	m_hasGL44Persistent = false;
+	bool hasDrawInst = eglGetProcAddress("glDrawArraysInstanced") != nullptr;
+	bool hasDivisor = eglGetProcAddress("glVertexAttribDivisor") != nullptr;
+	m_hasGL33Instancing = hasDrawInst && hasDivisor && (m_glMajor >= 3);
 #else
 	m_hasGL44Persistent = false;
 	m_hasGL33Instancing = false;
 #endif
 
+#ifdef GEODE_IS_ANDROID
+	m_isDiscreteGpu = false;
+	if (m_hasGL33Instancing && m_cpuThreads >= 6u) {
+		m_tier = HardwareTier::MobileHybrid;
+	} else {
+		m_tier = HardwareTier::EcoIntegrated;
+	}
+#else
 	std::string lowVendor = toLowerCopy(m_gpuVendor);
 	std::string lowRend = toLowerCopy(m_gpuRenderer);
 
@@ -98,6 +133,7 @@ void HardwareRouter::detectGL() {
 	} else {
 		m_tier = HardwareTier::EcoIntegrated;
 	}
+#endif
 
 	log::info(
 		"[Capybara] HardwareRouter: {} | Vendor: {} | GL {}.{} | {} CPU threads ({} workers) | SIMD: {} | Tier: {}",
@@ -126,6 +162,20 @@ void HardwareRouter::applyAutoTune() {
 		mod->setSettingValue<bool>("bg-dynamic-fps", true);
 		mod->setSettingValue<int64_t>("shader-res-scale", 100);
 		mod->setSettingValue<int64_t>("anisotropy-level", 16);
+	} else if (m_tier == HardwareTier::MobileHybrid) {
+		// Tuned for flagship Android ARM64 SoCs (Snapdragon 8s Gen 3 / Adreno 735, etc.)
+		mod->setSettingValue<bool>("gpu-ring-buffer", true);
+		mod->setSettingValue<bool>("dirty-range-upload", true);
+		mod->setSettingValue<bool>("gpu-instancing", m_hasGL33Instancing);
+		mod->setSettingValue<bool>("cpu-multithread", true);
+		mod->setSettingValue<bool>("batch-fastdraw", true);
+		mod->setSettingValue<bool>("hsv-color-cache", true);
+		mod->setSettingValue<bool>("fast-z-sort", true);
+		mod->setSettingValue<bool>("particle-cull", true);
+		mod->setSettingValue<bool>("simd-particles", true);
+		mod->setSettingValue<bool>("bg-dynamic-fps", false);
+		mod->setSettingValue<int64_t>("shader-res-scale", 75);
+		mod->setSettingValue<int64_t>("anisotropy-level", 4);
 	} else if (m_tier == HardwareTier::Balanced) {
 		mod->setSettingValue<bool>("gpu-ring-buffer", m_hasGL44Persistent);
 		mod->setSettingValue<bool>("dirty-range-upload", true);
@@ -150,8 +200,8 @@ void HardwareRouter::applyAutoTune() {
 		mod->setSettingValue<bool>("particle-cull", true);
 		mod->setSettingValue<bool>("simd-particles", true);
 		mod->setSettingValue<bool>("bg-dynamic-fps", true);
-		mod->setSettingValue<int64_t>("shader-res-scale", 75);
-		mod->setSettingValue<int64_t>("anisotropy-level", 4);
+		mod->setSettingValue<int64_t>("shader-res-scale", 50);
+		mod->setSettingValue<int64_t>("anisotropy-level", 0);
 	}
 
 	Settings::reload();

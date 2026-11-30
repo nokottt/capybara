@@ -9,11 +9,11 @@
 *Без урезания графики (0% LDM) · Без влияния на физику и хитбоксы · Авто-подстройка под любое железо*
 
 [![Build Status](https://github.com/nokottt/capybara/actions/workflows/build.yml/badge.svg)](https://github.com/nokottt/capybara/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-v0.6.2_Full_Hybrid-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
+[![Version](https://img.shields.io/badge/version-v0.7.0_Universal-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
 [![Geometry Dash](https://img.shields.io/badge/Geometry_Dash-2.2091-1f6feb?style=flat-square)](https://store.steampowered.com/app/322170/Geometry_Dash/)
 [![Geode SDK](https://img.shields.io/badge/Geode_SDK-v6.1.0-a371f7?style=flat-square)](https://geode-sdk.org/)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#сборка-из-исходников)
-[![Platform](https://img.shields.io/badge/platform-Windows_x64_(Android64_soon)-0078D6?style=flat-square)](#дорожная-карта)
+[![Platform](https://img.shields.io/badge/platform-Windows_x64_%2B_Android64-0078D6?style=flat-square)](#установка)
 
 [Возможности](#-ключевые-возможности) • [Архитектура](#-гибридная-архитектура) • [Установка](#-установка) • [Управление](#-горячие-клавиши-и-интерфейс) • [OBS & Графика](#-запись-через-obs-и-графика) • [FAQ](#-частые-вопросы) • [English](#-english-summary)
 
@@ -157,7 +157,7 @@ cmake --build build --config Release
 - [x] **v0.3.0** — Хирургия Cocos2d-x (`Fast Batch Traverse`, `O(N log N) Z-Sort`).
 - [x] **v0.5.0** — **Hybrid Engine**: `HardwareRouter`, многопоточный `WorkerPool`, `GL 3.3+ GPU Instanced Particles`, исправленный VAO=0 Dynamic Ring Buffer, `OBS Frame Pacer`, цветной график фреймтайма, снятие per-sprite хуков.
 - [x] **v0.6.0** — **Full-Throttle Hybrid**: 2.2 `ShaderLayer` Native Res Fix, Dirty-Range аплоады атласов, многопоточный расчёт трансформов батчей на 6 ядрах, кэш HSV-цветов (`GameToolbox::transformColor`), прогрев пайплайнов (`Shader Warmup`).
-- [ ] **v0.7.0** — Порт на **Android64** (ARM64 + NEON SIMD + OpenGL ES 3.0 оптимизации) и прототип GPU-трансформаций для чистого декора.
+- [x] **v0.7.0** — **Universal Win64 + Android64**: полноценный порт на Android64 (ARM64 NEON SIMD, OpenGL ES 3.0+ GPU Instancing & RCAS, профиль `Mobile Hybrid`, сенсорные круглые иконки).
 
 ---
 

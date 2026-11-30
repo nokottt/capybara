@@ -18,8 +18,16 @@
 #define CAPYBARA_WC_FENCE() ((void)0)
 #endif
 
+#ifdef GEODE_IS_ANDROID
+#include <EGL/egl.h>
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+#endif
+
 using namespace geode::prelude;
 
+#if defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_ANDROID)
 #ifdef GEODE_IS_WINDOWS
 #ifndef GL_MAP_WRITE_BIT
 #define GL_MAP_WRITE_BIT 0x0002
@@ -42,18 +50,21 @@ using namespace geode::prelude;
 #ifndef GL_CONDITION_SATISFIED
 #define GL_CONDITION_SATISFIED 0x911C
 #endif
+#endif
 
 namespace {
 using PFN_glDrawArraysInstanced = void (APIENTRY*)(GLenum mode, GLint first, GLsizei count, GLsizei instancecount);
 using PFN_glVertexAttribDivisor = void (APIENTRY*)(GLuint index, GLuint divisor);
+PFN_glDrawArraysInstanced fnDrawArraysInstanced = nullptr;
+PFN_glVertexAttribDivisor fnVertexAttribDivisor = nullptr;
+
+#ifdef GEODE_IS_WINDOWS
 using PFN_glBufferStorage = void (APIENTRY*)(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
 using PFN_glMapBufferRange = void* (APIENTRY*)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
 using PFN_glFenceSync = void* (APIENTRY*)(GLenum condition, GLbitfield flags);
 using PFN_glClientWaitSync = GLenum (APIENTRY*)(void* sync, GLbitfield flags, uint64_t timeout);
 using PFN_glDeleteSync = void (APIENTRY*)(void* sync);
 
-PFN_glDrawArraysInstanced fnDrawArraysInstanced = nullptr;
-PFN_glVertexAttribDivisor fnVertexAttribDivisor = nullptr;
 PFN_glBufferStorage fnInstBufferStorage = nullptr;
 PFN_glMapBufferRange fnInstMapBufferRange = nullptr;
 PFN_glFenceSync fnInstFenceSync = nullptr;
@@ -64,7 +75,62 @@ template <typename T>
 T loadInstProc(const char* name) {
 	return reinterpret_cast<T>(wglGetProcAddress(name));
 }
+#elif defined(GEODE_IS_ANDROID)
+template <typename T>
+T loadInstProc(const char* name) {
+	return reinterpret_cast<T>(eglGetProcAddress(name));
+}
+#endif
 
+#ifdef GEODE_IS_ANDROID
+const char* kInstVert = R"GLSL(#version 300 es
+precision highp float;
+layout(location = 0) in vec4 aPosSizeRot;
+layout(location = 1) in vec4 aColor;
+
+uniform mat4 uMVP;
+uniform vec4 uUvRect;
+
+out vec2 vUV;
+out vec4 vColor;
+
+void main() {
+    float cx = ((gl_VertexID & 1) != 0) ? 0.5 : -0.5;
+    float cy = ((gl_VertexID & 2) != 0) ? 0.5 : -0.5;
+
+    float sz = aPosSizeRot.z;
+    vec2 local = vec2(cx * sz, cy * sz);
+
+    float r = aPosSizeRot.w;
+    if (r != 0.0) {
+        float c = cos(r);
+        float s = sin(r);
+        local = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
+    }
+
+    vec2 worldPos = aPosSizeRot.xy + local;
+    gl_Position = uMVP * vec4(worldPos, 0.0, 1.0);
+
+    float u = ((gl_VertexID & 1) != 0) ? uUvRect.z : uUvRect.x;
+    float v = ((gl_VertexID & 2) != 0) ? uUvRect.w : uUvRect.y;
+    vUV = vec2(u, v);
+    vColor = aColor;
+}
+)GLSL";
+
+const char* kInstFrag = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec4 vColor;
+out vec4 FragColor;
+
+uniform sampler2D uTex;
+
+void main() {
+    FragColor = texture(uTex, vUV) * vColor;
+}
+)GLSL";
+#else
 const char* kInstVert = R"GLSL(
 #version 330 core
 layout(location = 0) in vec4 aPosSizeRot; // x, y, size, rotRad
@@ -113,6 +179,7 @@ void main() {
     FragColor = texture(uTex, vUV) * vColor;
 }
 )GLSL";
+#endif
 
 GLuint compileInstShader(GLenum type, const char* src) {
 	GLuint sh = glCreateShader(type);
@@ -141,7 +208,7 @@ GpuInstancer& GpuInstancer::get() {
 }
 
 bool GpuInstancer::compileProgram() {
-#ifdef GEODE_IS_WINDOWS
+#if defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_ANDROID)
 	GLuint vs = compileInstShader(GL_VERTEX_SHADER, kInstVert);
 	if (!vs) return false;
 	GLuint fs = compileInstShader(GL_FRAGMENT_SHADER, kInstFrag);
@@ -183,7 +250,7 @@ void GpuInstancer::ensureInitialized() {
 	m_initialized = true;
 
 	HardwareRouter::get().detectGL();
-#ifdef GEODE_IS_WINDOWS
+#if defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_ANDROID)
 	if (!HardwareRouter::get().hasGL33Instancing()) {
 		return;
 	}
@@ -204,7 +271,8 @@ void GpuInstancer::ensureInitialized() {
 		return;
 	}
 
-	// Prefer GL 4.4 Persistent Mapped Ring for zero-stall instance streaming
+#ifdef GEODE_IS_WINDOWS
+	// Prefer GL 4.4 Persistent Mapped Ring on desktop for zero-stall instance streaming
 	fnInstBufferStorage = loadInstProc<PFN_glBufferStorage>("glBufferStorage");
 	if (!fnInstBufferStorage) {
 		fnInstBufferStorage = loadInstProc<PFN_glBufferStorage>("glBufferStorageARB");
@@ -227,11 +295,12 @@ void GpuInstancer::ensureInitialized() {
 		}
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
+#endif
 
 	m_ready = true;
 	log::info(
-		"[Capybara] GpuInstancer ready (GL 3.3+ Instanced Particles | Storage: {})",
-		m_persistent ? "GL4.4 Persistent 12MB" : "GL3.3 Orphaned VBO"
+		"[Capybara] GpuInstancer ready (Instanced Particles | Storage: {})",
+		m_persistent ? "GL4.4 Persistent 12MB" : "GL3/GLES3 Orphaned VBO"
 	);
 #endif
 }
@@ -269,7 +338,7 @@ void GpuInstancer::endFrame() {
 }
 
 bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
-#ifdef GEODE_IS_WINDOWS
+#if defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_ANDROID)
 	if (!Settings::useGpuInstancing() || !ps) {
 		return false;
 	}
@@ -278,7 +347,6 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 		return false;
 	}
 
-	// Only take over standalone standard-shader particle systems with >= 32 live particles
 	if (ps->m_pBatchNode != nullptr || !ps->m_pTexture || !ps->m_pParticles || !ps->m_pQuads) {
 		return false;
 	}
@@ -298,7 +366,6 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 		return false;
 	}
 
-	// Read exact UV rect from Cocos2d-x initialized quad 0 (works for spritesheets too!)
 	auto const& q0 = ps->m_pQuads[0];
 	const float uMin = q0.bl.texCoords.u;
 	const float vMin = q0.bl.texCoords.v;
@@ -314,7 +381,7 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 	const size_t bytesNeeded = static_cast<size_t>(count) * sizeof(ParticleInstance);
 	uintptr_t drawByteOffset = 0;
 
-	static thread_local std::vector<ParticleInstance> s_staging;
+	static std::vector<ParticleInstance> s_staging;
 	ParticleInstance* dst = nullptr;
 
 	if (m_persistent && m_mappedBase) {
@@ -334,7 +401,7 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 		drawByteOffset = 0;
 	}
 
-	constexpr float kDegToRad = -0.017453292519943295f; // Cocos2d-x clockwise rotation convention
+	constexpr float kDegToRad = -0.017453292519943295f;
 
 	WorkerPool::get().parallelFor(count, 256u, [&](size_t begin, size_t end, uint32_t) {
 		for (size_t i = begin; i < end; ++i) {
@@ -365,13 +432,11 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 		CAPYBARA_WC_FENCE();
 	}
 
-	// Compute MVP matrix cleanly from Cocos2d-x Kazmath stack
 	kmMat4 matP, matMV, matMVP;
 	kmGLGetMatrix(KM_GL_PROJECTION, &matP);
 	kmGLGetMatrix(KM_GL_MODELVIEW, &matMV);
 	kmMat4Multiply(&matMVP, &matP, &matMV);
 
-	// Save current GL program
 	GLint prevProg = 0;
 	glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
 
@@ -387,7 +452,6 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 
 	glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
 	if (!m_persistent) {
-		// Orphan + upload for GL 3.3 fallback
 		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytesNeeded), nullptr, GL_STREAM_DRAW);
 		glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytesNeeded), s_staging.data());
 	}
@@ -400,7 +464,7 @@ bool GpuInstancer::tryDrawParticles(CCParticleSystemQuad* ps) {
 
 	fnDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(count));
 
-	// 100% bulletproof GL state restore (never leak divisors, VBOs, or shader program!)
+	// 100% bulletproof GL/GLES state restore
 	fnVertexAttribDivisor(0, 0);
 	fnVertexAttribDivisor(1, 0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);

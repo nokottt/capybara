@@ -54,7 +54,11 @@ bool CapybaraPopup::init(int initialTab) {
 
 	this->setTitle("Capybara");
 
-	auto* subtitle = CCLabelBMFont::create("Full-Throttle Hybrid CPU+GPU Engine, OBS Pacer & Benchmark  [F8 | F9 | F10]", "chatFont.fnt");
+#ifdef GEODE_IS_ANDROID
+	auto* subtitle = CCLabelBMFont::create("Universal Hybrid CPU+GPU Engine  [Android64 Touch Ready]", "chatFont.fnt");
+#else
+	auto* subtitle = CCLabelBMFont::create("Universal Hybrid CPU+GPU Engine, OBS Pacer & Benchmark  [F8 | F9 | F10]", "chatFont.fnt");
+#endif
 	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 44.f });
 	subtitle->setScale(0.47f);
 	subtitle->setColor({ 175, 225, 255 });
@@ -92,7 +96,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} | {} | {}W {} | v0.6.2",
+		"{} | {} | {}W {} | v0.7.0",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
@@ -155,7 +159,7 @@ void CapybaraPopup::buildPerformanceTab(CCNode* page) {
 	addToggleRow(page, menu, 236.f, 140.f, "O(N log N) Z-Sort", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
 	addToggleRow(page, menu, 236.f, 108.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
 
-	auto* autoSpr = ButtonSprite::create("Auto-Tune for My PC", 142, true, "goldFont.fnt", "GJ_button_01.png", 22.f, 0.46f);
+	auto* autoSpr = ButtonSprite::create("Auto-Tune Device", 136, true, "goldFont.fnt", "GJ_button_01.png", 22.f, 0.46f);
 	auto* autoBtn = CCMenuItemSpriteExtra::create(autoSpr, this, menu_selector(CapybaraPopup::onAutoTune));
 	autoBtn->setPosition({ 114.f, 70.f });
 	menu->addChild(autoBtn);
@@ -174,11 +178,18 @@ void CapybaraPopup::buildGraphicsTab(CCNode* page) {
 	page->addChild(menu);
 
 	// Left column: Profiler, SIMD, Idle, Menu Buttons & Reset
+#ifdef GEODE_IS_ANDROID
+	addToggleRow(page, menu, 24.f, 206.f, "Profiler & Graph", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 24.f, 180.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	addToggleRow(page, menu, 24.f, 154.f, "NEON / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
+	addToggleRow(page, menu, 24.f, 128.f, "Hide Menu Buttons", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
+#else
 	addToggleRow(page, menu, 24.f, 206.f, "Profiler & Graph [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
 	addToggleRow(page, menu, 24.f, 180.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
 	addToggleRow(page, menu, 24.f, 154.f, "AVX2 / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
 	addToggleRow(page, menu, 24.f, 128.f, "Background 30 FPS", Settings::bgDynamicFps.load(), menu_selector(CapybaraPopup::onToggleBgDynamicFps), 17);
 	addToggleRow(page, menu, 24.f, 102.f, "Hide Menu Buttons", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
+#endif
 
 	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 20.f, 0.44f);
 	auto* resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CapybaraPopup::onResetDefaults));

@@ -8,9 +8,10 @@ namespace capybara {
 
 enum class HardwareTier {
 	Unknown,
-	UltraHybrid, // Dedicated NVIDIA/AMD GL 4.4+ with >= 6 CPU threads (e.g. R5 5600 + RTX 3060)
-	Balanced,    // GL 3.3+ capable GPU or mid-range CPU
-	EcoIntegrated // Integrated GPU (Intel UHD/Iris) or older GL / mobile-class GPU
+	UltraHybrid,   // Dedicated NVIDIA/AMD GL 4.4+ with >= 6 CPU threads (e.g. R5 5600 + RTX 3060)
+	Balanced,      // GL 3.3+ capable GPU or mid-range CPU
+	MobileHybrid,  // High-end Android ARM64 + GLES 3.0+ (e.g. Snapdragon 8s Gen 3 / Adreno 735)
+	EcoIntegrated  // Integrated GPU (Intel UHD/Iris) or older GL / low-end mobile GPU
 };
 
 class HardwareRouter {

@@ -37,7 +37,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.6.2 Full-Throttle Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.7.0 Universal Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -181,6 +181,7 @@ class $modify(CapybaraPauseLayer, PauseLayer) {
 	}
 };
 
+#ifndef GEODE_IS_ANDROID
 class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 	bool dispatchKeyboardMSG(enumKeyCodes key, bool isKeyDown, bool isKeyRepeat, double timestamp) {
 		if (isKeyDown && !isKeyRepeat) {
@@ -195,6 +196,7 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 		return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
 	}
 };
+#endif
 
 // =====================================================================
 // 2. Frame Lifecycle, GPU Rings, FidelityFX RCAS & OBS Frame Pacer
