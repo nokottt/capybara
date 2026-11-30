@@ -9,15 +9,23 @@ public:
 	static GraphicsPipeline& get();
 
 	void ensureInitialized();
-	void applyPostProcess();
+
+	// FBO Render Resolution Scaling (FSR-style downscale + single-pass RCAS upscale)
+	void beginScaledPass();
+	void reapplyScaledViewport();
+	void endScaledPassAndPostProcess();
+
 	void applyAnisotropy(GLuint textureId);
 
 	bool isRcasSupported() const { return m_rcasReady; }
+	bool isScalePassActive() const { return m_scalePassActive; }
 	float maxAnisotropy() const { return m_maxAniso; }
 
 private:
 	GraphicsPipeline() = default;
 	bool compileRcasProgram();
+	bool ensureScaleFbo(GLsizei w, GLsizei h);
+	void destroyScaleFbo();
 
 	bool m_initialized = false;
 	bool m_rcasReady = false;
@@ -28,9 +36,23 @@ private:
 	GLint m_uSharpnessLoc = -1;
 	GLint m_uTexelSizeLoc = -1;
 
+	// Native-res RCAS backbuffer copy texture
 	GLuint m_copyTex = 0;
 	GLsizei m_copyW = 0;
 	GLsizei m_copyH = 0;
+
+	// Offscreen Render Scale FBO + Color Texture + Depth24/Stencil8 RBO
+	GLuint m_scaleFbo = 0;
+	GLuint m_scaleColorTex = 0;
+	GLuint m_scaleDepthStencilRbo = 0;
+	GLsizei m_scaledW = 0;
+	GLsizei m_scaledH = 0;
+	bool m_scaleFboFailed = false;
+
+	// Per-frame saved state for active scaled pass
+	bool m_scalePassActive = false;
+	GLint m_prevFbo = 0;
+	GLint m_fullViewport[4] = { 0, 0, 0, 0 };
 };
 
 } // namespace capybara

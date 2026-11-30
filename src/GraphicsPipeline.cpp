@@ -1,4 +1,5 @@
 #include "GraphicsPipeline.hpp"
+#include "Benchmark.hpp"
 #include "Config.hpp"
 #include "HardwareRouter.hpp"
 
@@ -12,6 +13,12 @@ using namespace geode::prelude;
 #endif
 #ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
+#endif
+#ifndef GL_DEPTH24_STENCIL8
+#define GL_DEPTH24_STENCIL8 0x88F0
+#endif
+#ifndef GL_DEPTH_STENCIL_ATTACHMENT
+#define GL_DEPTH_STENCIL_ATTACHMENT 0x821A
 #endif
 
 namespace capybara {
@@ -42,6 +49,10 @@ uniform vec2 uTexelSize;
 
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
+    if (uSharpness <= 0.001) {
+        FragColor = vec4(c, 1.0);
+        return;
+    }
     vec3 n = texture(uTex, vUV + vec2(0.0, uTexelSize.y)).rgb;
     vec3 s = texture(uTex, vUV - vec2(0.0, uTexelSize.y)).rgb;
     vec3 e = texture(uTex, vUV + vec2(uTexelSize.x, 0.0)).rgb;
@@ -67,14 +78,12 @@ const char* kRcasVert = R"GLSL(
 #version 330 core
 out vec2 vUV;
 void main() {
-    // Fullscreen triangle without any VBO!
     vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
     vUV = pos * 0.5 + 0.5;
     gl_Position = vec4(pos, 0.0, 1.0);
 }
 )GLSL";
 
-// AMD FidelityFX RCAS-inspired Contrast Adaptive Sharpening (clean GLSL 330 core)
 const char* kRcasFrag = R"GLSL(
 #version 330 core
 in vec2 vUV;
@@ -86,6 +95,10 @@ uniform vec2 uTexelSize;
 
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
+    if (uSharpness <= 0.001) {
+        FragColor = vec4(c, 1.0);
+        return;
+    }
     vec3 n = texture(uTex, vUV + vec2(0.0, uTexelSize.y)).rgb;
     vec3 s = texture(uTex, vUV - vec2(0.0, uTexelSize.y)).rgb;
     vec3 e = texture(uTex, vUV + vec2(uTexelSize.x, 0.0)).rgb;
@@ -94,7 +107,6 @@ void main() {
     vec3 mnRGB = min(min(min(n, s), min(e, w)), c);
     vec3 mxRGB = max(max(max(n, s), max(e, w)), c);
 
-    // Contrast-adaptive weight to prevent ringing/halos on high-contrast GD edges
     vec3 rcpMx = 1.0 / max(mxRGB, vec3(0.0001));
     vec3 amp = clamp(min(mnRGB, 2.0 - mxRGB) * rcpMx, 0.0, 1.0);
     amp = sqrt(amp);
@@ -166,6 +178,73 @@ bool GraphicsPipeline::compileRcasProgram() {
 	return true;
 }
 
+void GraphicsPipeline::destroyScaleFbo() {
+	if (m_scaleFbo) {
+		glDeleteFramebuffers(1, &m_scaleFbo);
+		m_scaleFbo = 0;
+	}
+	if (m_scaleColorTex) {
+		glDeleteTextures(1, &m_scaleColorTex);
+		m_scaleColorTex = 0;
+	}
+	if (m_scaleDepthStencilRbo) {
+		glDeleteRenderbuffers(1, &m_scaleDepthStencilRbo);
+		m_scaleDepthStencilRbo = 0;
+	}
+	m_scaledW = 0;
+	m_scaledH = 0;
+}
+
+bool GraphicsPipeline::ensureScaleFbo(GLsizei w, GLsizei h) {
+	if (m_scaleFboFailed) {
+		return false;
+	}
+	if (m_scaleFbo != 0 && m_scaledW == w && m_scaledH == h) {
+		return true;
+	}
+
+	destroyScaleFbo();
+	while (glGetError() != GL_NO_ERROR) {}
+
+	GLint prevFbo = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+
+	glGenFramebuffers(1, &m_scaleFbo);
+	glGenTextures(1, &m_scaleColorTex);
+	glGenRenderbuffers(1, &m_scaleDepthStencilRbo);
+
+	ccGLBindTexture2D(m_scaleColorTex);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+	glBindRenderbuffer(GL_RENDERBUFFER, m_scaleDepthStencilRbo);
+	glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+	glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_scaleColorTex, 0);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_scaleDepthStencilRbo);
+
+	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+	glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
+	ccGLBindTexture2D(0);
+
+	if (status != GL_FRAMEBUFFER_COMPLETE) {
+		log::warn("[Capybara] Render Scale FBO incomplete (status 0x{:X}), disabling FBO scaling.", status);
+		destroyScaleFbo();
+		m_scaleFboFailed = true;
+		return false;
+	}
+
+	m_scaledW = w;
+	m_scaledH = h;
+	log::info("[Capybara] FSR Render Scale FBO ready ({}x{}).", w, h);
+	return true;
+}
+
 void GraphicsPipeline::ensureInitialized() {
 	if (m_initialized) {
 		return;
@@ -185,7 +264,7 @@ void GraphicsPipeline::ensureInitialized() {
 	if (HardwareRouter::get().glMajor() >= 3) {
 		m_rcasReady = compileRcasProgram();
 		if (m_rcasReady) {
-			log::info("[Capybara] FidelityFX RCAS post-sharpening ready (max anisotropy: {:.0f}x).", m_maxAniso);
+			log::info("[Capybara] FidelityFX RCAS & FSR Render Scaler ready (max anisotropy: {:.0f}x).", m_maxAniso);
 		}
 	}
 #endif
@@ -214,8 +293,95 @@ void GraphicsPipeline::applyAnisotropy(GLuint textureId) {
 	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, target);
 }
 
-void GraphicsPipeline::applyPostProcess() {
+void GraphicsPipeline::beginScaledPass() {
+	m_scalePassActive = false;
+
+	int scalePct = Settings::effectiveRenderScale();
+	if (scalePct >= 100) {
+		return;
+	}
+	// Apply render scale only in gameplay or stress bench (keeps menus 100% razor-sharp & touch/scroll exact!)
+	if (PlayLayer::get() == nullptr && !BenchmarkManager::get().isBusy()) {
+		return;
+	}
+
+	ensureInitialized();
+	if (!m_rcasReady || m_rcasProgram == 0) {
+		return;
+	}
+
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
+	glGetIntegerv(GL_VIEWPORT, m_fullViewport);
+	if (m_fullViewport[2] < 320 || m_fullViewport[3] < 180) {
+		return;
+	}
+
+	GLsizei targetW = std::max<GLsizei>(320, (m_fullViewport[2] * scalePct) / 100);
+	GLsizei targetH = std::max<GLsizei>(180, (m_fullViewport[3] * scalePct) / 100);
+
+	if (!ensureScaleFbo(targetW, targetH)) {
+		return;
+	}
+
+	glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
+	glViewport(0, 0, m_scaledW, m_scaledH);
+	m_scalePassActive = true;
+}
+
+void GraphicsPipeline::reapplyScaledViewport() {
+	if (m_scalePassActive && m_scaleFbo != 0) {
+		glBindFramebuffer(GL_FRAMEBUFFER, m_scaleFbo);
+		glViewport(0, 0, m_scaledW, m_scaledH);
+	}
+}
+
+void GraphicsPipeline::endScaledPassAndPostProcess() {
 	int sharpPct = Settings::rcasSharpening.load(std::memory_order_relaxed);
+
+	// Case 1: Active FSR Render Scale FBO pass -> single-pass upscale + RCAS directly into backbuffer!
+	if (m_scalePassActive) {
+		m_scalePassActive = false;
+
+		glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_prevFbo));
+		glViewport(m_fullViewport[0], m_fullViewport[1], m_fullViewport[2], m_fullViewport[3]);
+
+		GLint prevProg = 0;
+		GLint prevActiveTex = 0;
+		GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+		GLboolean depthEnabled = glIsEnabled(GL_DEPTH_TEST);
+		GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+		glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+		glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActiveTex);
+
+		if (blendEnabled) glDisable(GL_BLEND);
+		if (depthEnabled) glDisable(GL_DEPTH_TEST);
+		if (scissorEnabled) glDisable(GL_SCISSOR_TEST);
+
+		glActiveTexture(GL_TEXTURE0);
+		ccGLBindTexture2D(m_scaleColorTex);
+
+		// Auto-apply subtle 25% RCAS during upscaling if user left RCAS at 0% so scaled frames stay crisp!
+		float effSharp = (sharpPct > 0) ? (static_cast<float>(sharpPct) / 100.0f) : 0.25f;
+
+		glUseProgram(m_rcasProgram);
+		glUniform1i(m_uTexLoc, 0);
+		glUniform1f(m_uSharpnessLoc, effSharp);
+		glUniform2f(m_uTexelSizeLoc, 1.0f / static_cast<float>(m_scaledW), 1.0f / static_cast<float>(m_scaledH));
+
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+
+		glUseProgram(static_cast<GLuint>(prevProg));
+		if (blendEnabled) glEnable(GL_BLEND);
+		if (depthEnabled) glEnable(GL_DEPTH_TEST);
+		if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
+		glActiveTexture(static_cast<GLenum>(prevActiveTex));
+		ccGLBindTexture2D(0);
+		return;
+	}
+
+	// Case 2: Native 100% resolution with FidelityFX RCAS sharpening enabled
 	if (sharpPct <= 0) {
 		return;
 	}
@@ -232,7 +398,6 @@ void GraphicsPipeline::applyPostProcess() {
 		return;
 	}
 
-	// Save GL states we touch
 	GLint prevProg = 0;
 	GLint prevActiveTex = 0;
 	GLboolean blendEnabled = glIsEnabled(GL_BLEND);
@@ -247,7 +412,6 @@ void GraphicsPipeline::applyPostProcess() {
 	if (w != m_copyW || h != m_copyH) {
 		m_copyW = w;
 		m_copyH = h;
-		// GL_RGBA works cleanly across Desktop OpenGL AND Mobile OpenGL ES (Adreno/Mali)!
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -255,7 +419,6 @@ void GraphicsPipeline::applyPostProcess() {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	}
 
-	// Fast VRAM-to-VRAM copy of rendered backbuffer
 	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);
 
 	if (blendEnabled) glDisable(GL_BLEND);
@@ -271,7 +434,6 @@ void GraphicsPipeline::applyPostProcess() {
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 
-	// Restore GL state cleanly so Cocos2d-x state cache stays intact
 	glUseProgram(static_cast<GLuint>(prevProg));
 	if (blendEnabled) glEnable(GL_BLEND);
 	if (depthEnabled) glEnable(GL_DEPTH_TEST);

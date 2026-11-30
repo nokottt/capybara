@@ -8,7 +8,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(Capybara VERSION 0.7.0)
+project(Capybara VERSION 0.8.0)
 
 if (WIN32)
     add_compile_definitions(_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)

@@ -1,4 +1,5 @@
 #include "Benchmark.hpp"
+#include "CapybaraPopup.hpp"
 #include "Config.hpp"
 #include "GLAccelerator.hpp"
 #include "HardwareRouter.hpp"
@@ -123,13 +124,13 @@ protected:
 		hudBg->setPosition({ 0.f, winSize.height - 46.f });
 		this->addChild(hudBg, 100);
 
-		m_statusLabel = CCLabelBMFont::create("Capybara A/B Stress Benchmark — Initializing...", "goldFont.fnt");
-		m_statusLabel->setPosition({ winSize.width * 0.5f, winSize.height - 23.f });
-		m_statusLabel->setScale(0.55f);
+		m_statusLabel = CapybaraPopup::createRuLabel("Стресс-тест Capybara — Подготовка...", 12.f, winSize.width - 110.f);
+		m_statusLabel->setPosition({ winSize.width * 0.5f - 20.f, winSize.height - 23.f });
+		m_statusLabel->setColor({ 255, 232, 130 });
 		this->addChild(m_statusLabel, 101);
 
-		auto* cancelSpr = ButtonSprite::create("Cancel", 60, true, "goldFont.fnt", "GJ_button_06.png", 22.f, 0.5f);
-		auto* cancelBtn = CCMenuItemSpriteExtra::create(cancelSpr, this, menu_selector(CapybaraBenchLayer::onCancel));
+		auto* cancelNode = CapybaraPopup::createRuButton("Отмена", 66.f, 22.f, "GJ_button_06.png", 10.f);
+		auto* cancelBtn = CCMenuItemSpriteExtra::create(cancelNode, this, menu_selector(CapybaraBenchLayer::onCancel));
 		auto* menu = CCMenu::create();
 		menu->setPosition({ winSize.width - 44.f, winSize.height - 23.f });
 		menu->addChild(cancelBtn);
@@ -190,7 +191,7 @@ protected:
 		// Phase state machine:
 		// 0: Stock warmup (0.6s) -> 1: Stock measure (4.0s) -> 2: Capybara warmup (0.6s) -> 3: Capybara measure (4.0s) -> 4: Done
 		if (m_phase == 0) {
-			m_statusLabel->setString("Capybara Bench [1/2]: Warming up STOCK GD...");
+			m_statusLabel->setString("Тест [1/2]: Прогрев СТОК GD (мод выкл)...");
 			if (m_phaseTime >= 0.6) {
 				m_phase = 1;
 				m_phaseTime = 0.0;
@@ -198,14 +199,14 @@ protected:
 			}
 		} else if (m_phase == 1) {
 			double left = std::max(0.0, 4.0 - m_phaseTime);
-			m_statusLabel->setString(fmt::format("Capybara Bench [1/2]: Measuring STOCK GD ({:.1f}s)...", left).c_str());
+			m_statusLabel->setString(fmt::format("Тест [1/2]: Замер СТОК GD ({:.1f}с)...", left).c_str());
 			if (m_phaseTime >= 4.0) {
 				m_phase = 2;
 				m_phaseTime = 0.0;
 				Settings::forceStockMode.store(false, std::memory_order_relaxed);
 			}
 		} else if (m_phase == 2) {
-			m_statusLabel->setString("Capybara Bench [2/2]: Warming up CAPYBARA ON...");
+			m_statusLabel->setString("Тест [2/2]: Прогрев CAPYBARA (мод вкл)...");
 			if (m_phaseTime >= 0.6) {
 				m_phase = 3;
 				m_phaseTime = 0.0;
@@ -213,7 +214,7 @@ protected:
 			}
 		} else if (m_phase == 3) {
 			double left = std::max(0.0, 4.0 - m_phaseTime);
-			m_statusLabel->setString(fmt::format("Capybara Bench [2/2]: Measuring CAPYBARA ON ({:.1f}s)...", left).c_str());
+			m_statusLabel->setString(fmt::format("Тест [2/2]: Замер CAPYBARA ({:.1f}с)...", left).c_str());
 			if (m_phaseTime >= 4.0) {
 				m_phase = 4;
 				finishAndPop();
@@ -238,10 +239,10 @@ protected:
 		double lowGain = (stock.onePercentLow > 0.01) ? ((capy.onePercentLow - stock.onePercentLow) / stock.onePercentLow * 100.0) : 0.0;
 
 		std::string shortText = fmt::format(
-			"Stress A/B (32k sprites + 48 particles)\n"
-			"STOCK: {:.1f} FPS (1% low: {:.1f})\n"
+			"Стресс-тест ДО / ПОСЛЕ (32k спрайтов + 56 частиц)\n"
+			"СТОК GD: {:.1f} FPS (1% low: {:.1f})\n"
 			"CAPYBARA: {:.1f} FPS (1% low: {:.1f})\n"
-			"Gain: {:+.1f}% FPS | {:+.1f}% 1% Low",
+			"Прирост: {:+.1f}% FPS | {:+.1f}% стабильности (1%)",
 			stock.avgFps, stock.onePercentLow,
 			capy.avgFps, capy.onePercentLow,
 			fpsGain, lowGain
@@ -250,7 +251,7 @@ protected:
 		auto& gl = GLAccelerator::get();
 		auto& hw = HardwareRouter::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.7.0 Universal Hybrid A/B Stress Benchmark ===\n"
+			"=== Capybara v0.8.0 Universal FSR & Turbo A/B Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
 			"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
 			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
@@ -324,11 +325,10 @@ void BenchmarkManager::toggleLevelBenchmark() {
 
 	auto* pl = PlayLayer::get();
 	if (!pl) {
-		FLAlertLayer::create(
-			"Capybara Benchmark",
-			"Open any level first to run a <cg>15-second Level Benchmark</c> (or press <cy>F10</c> while playing)!\n\nFrom menus, use <cb>Quick Stress Bench (A/B)</c> instead.",
-			"OK"
-		)->show();
+		CapybaraPopup::showRuInfoPopup(
+			"Тест уровня (15 сек)",
+			"Сначала зайди в любой уровень!\nЗатем открой паузу -> иконка Капибары ->\n«Тест уровня (15 сек)» (или нажми F10 на ПК).\n\nИз меню запускай «Стресс-тест (ДО / ПОСЛЕ)»!"
+		);
 		return;
 	}
 
@@ -453,11 +453,11 @@ void BenchmarkManager::finishLevelBenchmark() {
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v0.7.0 Universal Hybrid Level Benchmark ===\n"
+		"=== Capybara v0.8.0 Universal FSR & Turbo Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
 		"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
-		"Settings: Ring={}, DirtyRange={}, GpuInst={}, MT={}, FastXform={}, HSV={}, ZSort={}, ShdRes={}%, OBS={}fps, RCAS={}%, Aniso={}x\n"
+		"Settings: RenderScale={}%, NoGlow={}, NoAdd={}, Ring={}, DR={}, GpuInst={}, MT={}, ShdRes={}%, Pacer={}fps, Part={}%\n"
 		"Frames Captured: {} ({:.1f}s)\n"
 		"Avg FPS: {:.1f} | 1% Low: {:.1f} | 0.1% Low: {:.1f} | Avg Frame: {:.2f} ms\n"
 		"Avg Draw Calls: {:.0f} | Avg Quads/Frame: {:.0f}\n"
@@ -472,10 +472,10 @@ void BenchmarkManager::finishLevelBenchmark() {
 		m_levelName, m_levelId, m_levelObjects,
 		gl.gpuRenderer(), gl.glVersion(),
 		hw.tierName(), gl.backendName(), hw.recommendedWorkers(), SimdMath::simdName(),
+		Settings::renderScale.load(), Settings::turboNoGlow.load(), Settings::turboNoAdditive.load(),
 		Settings::gpuRingBuffer.load(), Settings::dirtyRangeUpload.load(), Settings::gpuInstancing.load(),
-		Settings::cpuMultiThread.load(), Settings::batchFastDraw.load(), Settings::hsvColorCache.load(),
-		Settings::fastZSort.load(), Settings::shaderResScale.load(),
-		Settings::obsFramePacerFps.load(), Settings::rcasSharpening.load(), Settings::anisotropyLevel.load(),
+		Settings::cpuMultiThread.load(), Settings::shaderResScale.load(),
+		Settings::obsFramePacerFps.load(), Settings::particleScale.load(),
 		sum.frameCount, m_levelBenchElapsed,
 		sum.avgFps, sum.onePercentLow, sum.zeroPointOneLow, sum.avgFrameMs,
 		sum.avgDrawCalls, sum.avgQuads,
@@ -500,20 +500,20 @@ void BenchmarkManager::publishReport(std::string const& shortSummary, std::strin
 
 	if (showAlert) {
 		std::string alertBody = fmt::format(
-			"{}\n\n<cg>Full report copied to clipboard</c> & saved to:\n<cy>geode/config/nokottt.capybara/benchmark_latest.txt</c>",
+			"{}\n\nПолный отчет скопирован в буфер обмена\nи сохранен в benchmark_latest.txt!",
 			shortSummary
 		);
-		FLAlertLayer::create("Capybara Benchmark Complete", alertBody, "Awesome!")->show();
+		CapybaraPopup::showRuInfoPopup("Тест FPS завершен!", alertBody);
 	}
 }
 
 void BenchmarkManager::copyLastReportToClipboard() {
 	if (m_lastReportFull.empty()) {
-		FLAlertLayer::create("Capybara Benchmark", "No benchmark report recorded yet! Run a Quick Stress Bench or press <cy>F10</c> inside a level.", "OK")->show();
+		CapybaraPopup::showRuInfoPopup("Тест FPS", "Отчета пока нет! Сначала запусти\n«Стресс-тест (ДО / ПОСЛЕ)» или «Тест уровня»!");
 		return;
 	}
 	geode::utils::clipboard::write(m_lastReportFull);
-	FLAlertLayer::create("Copied!", "Full benchmark report copied to your clipboard.", "OK")->show();
+	CapybaraPopup::showRuInfoPopup("Скопировано!", "Полный отчет скопирован в буфер обмена.\nПросто вставь его в чат!");
 }
 
 } // namespace capybara

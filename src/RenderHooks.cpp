@@ -37,7 +37,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.7.0 Universal Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.8.0 Universal FSR & Turbo Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -199,7 +199,7 @@ class $modify(CapybaraKeyboard, CCKeyboardDispatcher) {
 #endif
 
 // =====================================================================
-// 2. Frame Lifecycle, GPU Rings, FidelityFX RCAS & OBS Frame Pacer
+// 2. Frame Lifecycle, FSR Render Scaler, GPU Rings, RCAS & Frame Pacer
 // =====================================================================
 class $modify(CapybaraDirector, CCDirector) {
 	void drawScene() {
@@ -207,10 +207,11 @@ class $modify(CapybaraDirector, CCDirector) {
 		HardwareRouter::get().detectGL();
 		GLAccelerator::get().beginFrame();
 		GpuInstancer::get().beginFrame();
+		GraphicsPipeline::get().beginScaledPass();
 
 		CCDirector::drawScene();
 
-		GraphicsPipeline::get().applyPostProcess();
+		GraphicsPipeline::get().endScaledPassAndPostProcess();
 		GpuInstancer::get().endFrame();
 		GLAccelerator::get().endFrame();
 		Profiler::get().endFrame();
@@ -276,6 +277,16 @@ class $modify(CapybaraShaderLayer, ShaderLayer) {
 
 	void visit() {
 		ScopedTimer t(&Profiler::addShaders);
+		const int scalePct = Settings::effectiveShaderResScale();
+		if (scalePct < 0) {
+			// Turbo FPS: bypass 2.2 ShaderLayer FBO effects cleanly without breaking trigger state!
+			const bool savedUses = m_state.m_usesShaders;
+			m_state.m_usesShaders = false;
+			ShaderLayer::visit();
+			m_state.m_usesShaders = savedUses;
+			GraphicsPipeline::get().reapplyScaledViewport();
+			return;
+		}
 		const float applied = m_fields->appliedScale;
 		if (applied > 0.0f) {
 			auto* director = CCDirector::sharedDirector();
@@ -283,9 +294,11 @@ class $modify(CapybaraShaderLayer, ShaderLayer) {
 			director->m_fContentScaleFactor = applied;
 			ShaderLayer::visit();
 			director->m_fContentScaleFactor = saved;
+			GraphicsPipeline::get().reapplyScaledViewport();
 			return;
 		}
 		ShaderLayer::visit();
+		GraphicsPipeline::get().reapplyScaledViewport();
 	}
 };
 
@@ -346,14 +359,63 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 };
 
 // =====================================================================
-// 5. Empty Batch Fast-Path + Multi-Threaded Fast Batch Transform & Scan
+// 5. Empty Batch Fast-Path, Turbo Glow/Additive Skip & Parallel Transform
 // =====================================================================
+namespace {
+inline bool isPlayLayerGlowBatch(PlayLayer* pl, CCSpriteBatchNode* b) {
+	return b == pl->m_glowLayerT4 || b == pl->m_glowLayerT3 || b == pl->m_glowLayerT2 ||
+	       b == pl->m_glowLayerT1 || b == pl->m_glowLayerB1 || b == pl->m_glowLayerB2 ||
+	       b == pl->m_glowLayerB3 || b == pl->m_glowLayerB4 || b == pl->m_glowLayerB5;
+}
+
+inline bool isPlayLayerAdditiveBatch(PlayLayer* pl, CCSpriteBatchNode* b) {
+	return b == pl->m_gameBlendingLayerT5 || b == pl->m_gameBlendingLayerT4 ||
+	       b == pl->m_gameBlendingLayerT3 || b == pl->m_gameBlendingLayerT2 ||
+	       b == pl->m_gameBlendingLayerT1 || b == pl->m_gameBlendingLayerB0 ||
+	       b == pl->m_gameBlendingLayerB1 || b == pl->m_gameBlendingLayerB2 ||
+	       b == pl->m_gameBlendingLayerB3 || b == pl->m_gameBlendingLayerB4 ||
+	       b == pl->m_gameBlendingLayerB5 ||
+	       b == pl->m_game2BlendingLayerT5 || b == pl->m_game2BlendingLayerT4 ||
+	       b == pl->m_game2BlendingLayerT3 || b == pl->m_game2BlendingLayerT2 ||
+	       b == pl->m_game2BlendingLayerT1 || b == pl->m_game2BlendingLayerB0 ||
+	       b == pl->m_game2BlendingLayerB1 || b == pl->m_game2BlendingLayerB2 ||
+	       b == pl->m_game2BlendingLayerB3 || b == pl->m_game2BlendingLayerB4 ||
+	       b == pl->m_game2BlendingLayerB5 ||
+	       b == pl->m_fireBlendingLayerT5 || b == pl->m_fireBlendingLayerT4 ||
+	       b == pl->m_fireBlendingLayerT3 || b == pl->m_fireBlendingLayerT2 ||
+	       b == pl->m_fireBlendingLayerT1 || b == pl->m_fireBlendingLayerB0 ||
+	       b == pl->m_fireBlendingLayerB1 || b == pl->m_fireBlendingLayerB2 ||
+	       b == pl->m_fireBlendingLayerB3 || b == pl->m_fireBlendingLayerB4 ||
+	       b == pl->m_fireBlendingLayerB5 ||
+	       b == pl->m_particleBlendingLayerT5 || b == pl->m_particleBlendingLayerT4 ||
+	       b == pl->m_particleBlendingLayerT3 || b == pl->m_particleBlendingLayerT2 ||
+	       b == pl->m_particleBlendingLayerT1 || b == pl->m_particleBlendingLayerB0 ||
+	       b == pl->m_particleBlendingLayerB1 || b == pl->m_particleBlendingLayerB2 ||
+	       b == pl->m_particleBlendingLayerB3 || b == pl->m_particleBlendingLayerB4 ||
+	       b == pl->m_particleBlendingLayerB5;
+}
+} // namespace
+
 class $modify(CapybaraBatchNode, CCSpriteBatchNode) {
 	void draw() {
 		if (Settings::useBatchFastPath()) {
 			if (!m_bVisible || !m_pobTextureAtlas || m_pobTextureAtlas->getTotalQuads() == 0) {
 				Profiler::get().incCulledBatch();
 				return;
+			}
+		}
+
+		// Optional Turbo FPS visual trims (OFF by default -> 0% LDM until toggled by user!)
+		if (Settings::useTurboNoGlow() || Settings::useTurboNoAdditive()) {
+			if (auto* pl = PlayLayer::get()) {
+				if (Settings::useTurboNoGlow() && isPlayLayerGlowBatch(pl, this)) {
+					Profiler::get().incCulledBatch();
+					return;
+				}
+				if (Settings::useTurboNoAdditive() && isPlayLayerAdditiveBatch(pl, this)) {
+					Profiler::get().incCulledBatch();
+					return;
+				}
 			}
 		}
 
@@ -406,6 +468,10 @@ class $modify(CapybaraParticleSystem, CCParticleSystem) {
 	}
 
 	void update(float dt) {
+		if (!Settings::forceStockMode.load(std::memory_order_relaxed) && Settings::particleScale.load(std::memory_order_relaxed) == 0) {
+			Profiler::get().incCulledParticle();
+			return;
+		}
 		if (Settings::useParticleCull()) {
 			if ((!m_bIsActive || !m_bVisible) && m_uParticleCount == 0) {
 				Profiler::get().incCulledParticle();
@@ -424,6 +490,9 @@ class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
 	};
 
 	void postStep() {
+		if (!Settings::forceStockMode.load(std::memory_order_relaxed) && Settings::particleScale.load(std::memory_order_relaxed) == 0) {
+			return;
+		}
 		// Skip synchronous glBufferSubData stall when our GPU Instancer or Persistent Ring will draw this emitter
 		if (m_pBatchNode == nullptr && m_uParticleIdx <= 16383u &&
 		    (GLAccelerator::get().isPersistentActive() || (Settings::useGpuInstancing() && GpuInstancer::get().isReady()))) {
@@ -435,6 +504,10 @@ class $modify(CapybaraParticleQuad, CCParticleSystemQuad) {
 	}
 
 	void draw() {
+		if (!Settings::forceStockMode.load(std::memory_order_relaxed) && Settings::particleScale.load(std::memory_order_relaxed) == 0) {
+			Profiler::get().incCulledParticle();
+			return;
+		}
 		if (Settings::useParticleCull()) {
 			if (!m_bVisible || m_uParticleCount == 0 || m_uOpacity == 0) {
 				Profiler::get().incCulledParticle();

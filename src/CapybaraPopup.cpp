@@ -8,11 +8,108 @@
 #include "Profiler.hpp"
 #include "SimdMath.hpp"
 
+#include <algorithm>
 #include <fmt/format.h>
 
 using namespace geode::prelude;
 
 namespace capybara {
+
+namespace {
+
+// Clean Cyrillic-native info dialog (FLAlertLayer uses GD's ASCII-only chatFont!)
+class CapybaraInfoPopup : public geode::Popup {
+public:
+	static CapybaraInfoPopup* create(std::string const& title, std::string const& body) {
+		auto* ret = new CapybaraInfoPopup();
+		if (ret && ret->init(title, body)) {
+			ret->autorelease();
+			return ret;
+		}
+		CC_SAFE_DELETE(ret);
+		return nullptr;
+	}
+
+protected:
+	bool init(std::string const& title, std::string const& body) {
+		if (!Popup::init(360.f, 210.f, "GJ_square01.png")) {
+			return false;
+		}
+
+		auto* titleLbl = CapybaraPopup::createRuLabel(title.c_str(), 15.f, 320.f);
+		titleLbl->setPosition({ m_size.width * 0.5f, m_size.height - 26.f });
+		titleLbl->setColor({ 255, 225, 110 });
+		m_mainLayer->addChild(titleLbl);
+
+		auto* box = CCScale9Sprite::create("square02_small.png");
+		box->setContentSize({ 332.f, 114.f });
+		box->setPosition({ m_size.width * 0.5f, 108.f });
+		box->setOpacity(110);
+		m_mainLayer->addChild(box);
+
+		auto* bodyLbl = CapybaraPopup::createRuLabel(body.c_str(), 10.5f, 314.f);
+		bodyLbl->setAlignment(kCCTextAlignmentCenter);
+		bodyLbl->setPosition({ m_size.width * 0.5f, 108.f });
+		if (bodyLbl->getScaledContentSize().height > 102.f) {
+			float s = 102.f / bodyLbl->getScaledContentSize().height;
+			bodyLbl->setScale(bodyLbl->getScale() * s);
+		}
+		m_mainLayer->addChild(bodyLbl);
+
+		auto* okNode = CapybaraPopup::createRuButton("Понятно!", 110.f, 28.f, "GJ_button_01.png", 12.f);
+		auto* okBtn = CCMenuItemSpriteExtra::create(okNode, this, menu_selector(CapybaraInfoPopup::onOk));
+		auto* menu = CCMenu::create();
+		menu->setPosition({ m_size.width * 0.5f, 28.f });
+		menu->addChild(okBtn);
+		m_mainLayer->addChild(menu);
+
+		return true;
+	}
+
+	void onOk(CCObject*) {
+		this->onClose(nullptr);
+	}
+};
+
+} // namespace
+
+CCLabelBMFont* CapybaraPopup::createRuLabel(char const* text, float ptHeight, float maxWidth) {
+	auto* lbl = CCLabelBMFont::create(text ? text : "", "capybara_ru.fnt"_spr);
+	if (!lbl) {
+		lbl = CCLabelBMFont::create(text ? text : "", "chatFont.fnt");
+		if (lbl) {
+			lbl->setScale(ptHeight / 20.0f);
+		}
+		return lbl;
+	}
+	// Normalize against ContentScaleFactor so font size is 100% identical on Low, Medium, and High!
+	float sf = CCDirector::sharedDirector()->getContentScaleFactor();
+	float scale = (ptHeight / 36.0f) * sf;
+	lbl->setScale(scale);
+
+	if (maxWidth > 1.f) {
+		float curW = lbl->getScaledContentSize().width;
+		if (curW > maxWidth) {
+			lbl->setScale(scale * (maxWidth / curW));
+		}
+	}
+	return lbl;
+}
+
+CCNode* CapybaraPopup::createRuButton(char const* text, float w, float h, char const* bgPng, float ptHeight) {
+	auto* bg = CCScale9Sprite::create(bgPng);
+	bg->setContentSize({ w, h });
+	auto* lbl = createRuLabel(text, ptHeight, w - 12.f);
+	lbl->setPosition({ w * 0.5f, h * 0.52f });
+	bg->addChild(lbl);
+	return bg;
+}
+
+void CapybaraPopup::showRuInfoPopup(std::string const& title, std::string const& body) {
+	if (auto* p = CapybaraInfoPopup::create(title, body)) {
+		p->show();
+	}
+}
 
 CapybaraPopup* CapybaraPopup::create(int initialTab) {
 	auto* ret = new CapybaraPopup();
@@ -41,7 +138,7 @@ CapybaraPopup::~CapybaraPopup() {
 }
 
 bool CapybaraPopup::init(int initialTab) {
-	if (!Popup::init(458.f, 308.f, "GJ_square02.png")) {
+	if (!Popup::init(464.f, 312.f, "GJ_square02.png")) {
 		return false;
 	}
 
@@ -52,22 +149,24 @@ bool CapybaraPopup::init(int initialTab) {
 	GraphicsPipeline::get().ensureInitialized();
 	SimdMath::detect();
 
-	this->setTitle("Capybara");
+	auto* titleLbl = createRuLabel("Capybara — Ускорение и FPS", 16.5f, 380.f);
+	titleLbl->setPosition({ m_size.width * 0.5f, m_size.height - 22.f });
+	titleLbl->setColor({ 255, 228, 120 });
+	m_mainLayer->addChild(titleLbl);
 
 #ifdef GEODE_IS_ANDROID
-	auto* subtitle = CCLabelBMFont::create("Universal Hybrid CPU+GPU Engine  [Android64 Touch Ready]", "chatFont.fnt");
+	auto* subtitle = createRuLabel("Выбери готовый режим ниже или настрой вручную · Android64", 9.5f, 430.f);
 #else
-	auto* subtitle = CCLabelBMFont::create("Universal Hybrid CPU+GPU Engine, OBS Pacer & Benchmark  [F8 | F9 | F10]", "chatFont.fnt");
+	auto* subtitle = createRuLabel("Выбери готовый режим ниже или настрой вручную · [F8 График | F9 Меню | F10 Тест]", 9.2f, 430.f);
 #endif
-	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 44.f });
-	subtitle->setScale(0.47f);
-	subtitle->setColor({ 175, 225, 255 });
+	subtitle->setPosition({ m_size.width * 0.5f, m_size.height - 42.f });
+	subtitle->setColor({ 175, 228, 255 });
 	m_mainLayer->addChild(subtitle);
 
 	// Content backdrop
 	auto* contentBg = CCScale9Sprite::create("square02_small.png");
-	contentBg->setContentSize({ 430.f, 174.f });
-	contentBg->setPosition({ m_size.width * 0.5f, 138.f });
+	contentBg->setContentSize({ 436.f, 178.f });
+	contentBg->setPosition({ m_size.width * 0.5f, 140.f });
 	contentBg->setOpacity(95);
 	m_mainLayer->addChild(contentBg);
 
@@ -85,8 +184,8 @@ bool CapybaraPopup::init(int initialTab) {
 
 	// Bottom Hardware Status Bar
 	auto* statusPanel = CCScale9Sprite::create("square02_small.png");
-	statusPanel->setContentSize({ 430.f, 30.f });
-	statusPanel->setPosition({ m_size.width * 0.5f, 28.f });
+	statusPanel->setContentSize({ 436.f, 28.f });
+	statusPanel->setPosition({ m_size.width * 0.5f, 27.f });
 	statusPanel->setOpacity(135);
 	m_mainLayer->addChild(statusPanel);
 
@@ -96,12 +195,11 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} | {} | {}W {} | v0.7.0",
+		"{} · {} · {} потоков {} · v0.8.0",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
-	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
-	statusLbl->setPosition({ m_size.width * 0.5f, 28.f });
-	statusLbl->setScale(0.49f);
+	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
+	statusLbl->setPosition({ m_size.width * 0.5f, 27.f });
 	statusLbl->setColor({ 155, 255, 195 });
 	m_mainLayer->addChild(statusLbl);
 
@@ -114,13 +212,13 @@ void CapybaraPopup::buildTabs() {
 	tabMenu->setPosition({ 0.f, 0.f });
 	m_mainLayer->addChild(tabMenu, 10);
 
-	const char* names[3] = { "Performance", "Graphics & OBS", "Benchmark" };
-	const float xs[3] = { 98.f, 229.f, 360.f };
+	const char* names[3] = { "Ускорение", "Графика и FPS", "Тест FPS" };
+	const float xs[3] = { 96.f, 232.f, 368.f };
 
 	for (int i = 0; i < 3; ++i) {
-		m_tabSprites[i] = ButtonSprite::create(names[i], 112, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.48f);
-		auto* btn = CCMenuItemSpriteExtra::create(m_tabSprites[i], this, menu_selector(CapybaraPopup::onTabBtn));
-		btn->setPosition({ xs[i], 242.f });
+		m_tabNodes[i] = createRuButton(names[i], 124.f, 25.f, "GJ_button_04.png", 11.5f);
+		auto* btn = CCMenuItemSpriteExtra::create(m_tabNodes[i], this, menu_selector(CapybaraPopup::onTabBtn));
+		btn->setPosition({ xs[i], 246.f });
 		btn->setTag(i);
 		tabMenu->addChild(btn);
 	}
@@ -132,9 +230,9 @@ void CapybaraPopup::switchTab(int tabIdx) {
 		if (m_pages[i]) {
 			m_pages[i]->setVisible(i == tabIdx);
 		}
-		if (m_tabSprites[i]) {
-			m_tabSprites[i]->setColor(i == tabIdx ? ccc3(255, 255, 255) : ccc3(155, 165, 185));
-			m_tabSprites[i]->setOpacity(i == tabIdx ? 255 : 200);
+		if (auto* bg = dynamic_cast<CCScale9Sprite*>(m_tabNodes[i])) {
+			bg->setColor(i == tabIdx ? ccc3(255, 255, 255) : ccc3(145, 155, 175));
+			bg->setOpacity(i == tabIdx ? 255 : 200);
 		}
 	}
 	if (tabIdx == 2 && m_benchPreviewLabel) {
@@ -147,28 +245,41 @@ void CapybaraPopup::buildPerformanceTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column: GPU & VRAM Offload
-	addToggleRow(page, menu, 24.f, 204.f, "GPU Ring Buffer", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
-	addToggleRow(page, menu, 24.f, 172.f, "Dirty-Range Upload", Settings::dirtyRangeUpload.load(), menu_selector(CapybaraPopup::onToggleDirtyRange), 19);
-	addToggleRow(page, menu, 24.f, 140.f, "GPU Instancing", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
-	addToggleRow(page, menu, 24.f, 108.f, "CPU Multi-Thread", Settings::cpuMultiThread.load(), menu_selector(CapybaraPopup::onToggleCpuMT), 16);
+	// TOP ROW: 3 super-intuitive 1-click presets!
+	auto* presetLbl = createRuLabel("Быстрый выбор режима (1 клик):", 9.5f, 410.f);
+	presetLbl->setPosition({ m_size.width * 0.5f, 217.f });
+	presetLbl->setColor({ 255, 230, 145 });
+	page->addChild(presetLbl);
 
-	// Right column: Parallel Engine Surgery & Caches
-	addToggleRow(page, menu, 236.f, 204.f, "Parallel Batch Xform", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
-	addToggleRow(page, menu, 236.f, 172.f, "HSV Color L1-Cache", Settings::hsvColorCache.load(), menu_selector(CapybaraPopup::onToggleHsvCache), 20);
-	addToggleRow(page, menu, 236.f, 140.f, "O(N log N) Z-Sort", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
-	addToggleRow(page, menu, 236.f, 108.f, "Smart Particle Cull", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
+	auto* p1 = createRuButton("Авто (0% LDM)", 130.f, 25.f, "GJ_button_01.png", 10.5f);
+	auto* b1 = CCMenuItemSpriteExtra::create(p1, this, menu_selector(CapybaraPopup::onPresetAuto));
+	b1->setPosition({ 92.f, 195.f });
+	menu->addChild(b1);
 
-	auto* autoSpr = ButtonSprite::create("Auto-Tune Device", 136, true, "goldFont.fnt", "GJ_button_01.png", 22.f, 0.46f);
-	auto* autoBtn = CCMenuItemSpriteExtra::create(autoSpr, this, menu_selector(CapybaraPopup::onAutoTune));
-	autoBtn->setPosition({ 114.f, 70.f });
-	menu->addChild(autoBtn);
+	auto* p2 = createRuButton("Спорт (+FPS)", 130.f, 25.f, "GJ_button_02.png", 10.5f);
+	auto* b2 = CCMenuItemSpriteExtra::create(p2, this, menu_selector(CapybaraPopup::onPresetSport));
+	b2->setPosition({ 232.f, 195.f });
+	menu->addChild(b2);
 
-	auto* note = CCLabelBMFont::create("Zero-LDM, Zero per-sprite hooks, 100% GD 2.2 safe!", "chatFont.fnt");
-	note->setAnchorPoint({ 0.f, 0.5f });
-	note->setPosition({ 202.f, 70.f });
-	note->setScale(0.45f);
-	note->setColor({ 180, 235, 200 });
+	auto* p3 = createRuButton("МАКС FPS (+++)", 130.f, 25.f, "GJ_button_06.png", 10.5f);
+	auto* b3 = CCMenuItemSpriteExtra::create(p3, this, menu_selector(CapybaraPopup::onPresetMaxFps));
+	b3->setPosition({ 372.f, 195.f });
+	menu->addChild(b3);
+
+	// 8 clean engine toggles (0% LDM!)
+	addToggleRow(page, menu, 24.f, 160.f, "GPU-буфер (без фризов)", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
+	addToggleRow(page, menu, 24.f, 134.f, "Частичная загрузка", Settings::dirtyRangeUpload.load(), menu_selector(CapybaraPopup::onToggleDirtyRange), 19);
+	addToggleRow(page, menu, 24.f, 108.f, "Частицы на GPU", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
+	addToggleRow(page, menu, 24.f, 82.f,  "Многопоточность CPU", Settings::cpuMultiThread.load(), menu_selector(CapybaraPopup::onToggleCpuMT), 16);
+
+	addToggleRow(page, menu, 238.f, 160.f, "Быстрые батчи", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
+	addToggleRow(page, menu, 238.f, 134.f, "Кэш цветов (HSV)", Settings::hsvColorCache.load(), menu_selector(CapybaraPopup::onToggleHsvCache), 20);
+	addToggleRow(page, menu, 238.f, 108.f, "Быстрая Z-сортировка", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
+	addToggleRow(page, menu, 238.f, 82.f,  "Очистка спящих частиц", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
+
+	auto* note = createRuLabel("Все 8 тумблеров выше НЕ ухудшают графику и НЕ трогают физику!", 8.8f, 420.f);
+	note->setPosition({ m_size.width * 0.5f, 60.f });
+	note->setColor({ 165, 245, 195 });
 	page->addChild(note);
 }
 
@@ -177,58 +288,49 @@ void CapybaraPopup::buildGraphicsTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	// Left column: Profiler, SIMD, Idle, Menu Buttons & Reset
-#ifdef GEODE_IS_ANDROID
-	addToggleRow(page, menu, 24.f, 206.f, "Profiler & Graph", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(page, menu, 24.f, 180.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
-	addToggleRow(page, menu, 24.f, 154.f, "NEON / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
-	addToggleRow(page, menu, 24.f, 128.f, "Hide Menu Buttons", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
-#else
-	addToggleRow(page, menu, 24.f, 206.f, "Profiler & Graph [F8]", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
-	addToggleRow(page, menu, 24.f, 180.f, "Compact HUD Mode", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
-	addToggleRow(page, menu, 24.f, 154.f, "AVX2 / SIMD Copy", Settings::simdParticles.load(), menu_selector(CapybaraPopup::onToggleSimd), 7);
-	addToggleRow(page, menu, 24.f, 128.f, "Background 30 FPS", Settings::bgDynamicFps.load(), menu_selector(CapybaraPopup::onToggleBgDynamicFps), 17);
-	addToggleRow(page, menu, 24.f, 102.f, "Hide Menu Buttons", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
-#endif
+	// Left column: HUD + optional Turbo FPS visual cuts!
+	addToggleRow(page, menu, 24.f, 208.f, "Счетчик и график FPS", Settings::profilerOverlay.load(), menu_selector(CapybaraPopup::onToggleProfiler), 5);
+	addToggleRow(page, menu, 24.f, 182.f, "Компактный счетчик", Settings::profilerCompact.load(), menu_selector(CapybaraPopup::onToggleCompact), 6);
+	addToggleRow(page, menu, 24.f, 156.f, "Убрать свечение (+FPS)", Settings::turboNoGlow.load(), menu_selector(CapybaraPopup::onToggleTurboNoGlow), 23);
+	addToggleRow(page, menu, 24.f, 130.f, "Убрать наложения (++FPS)", Settings::turboNoAdditive.load(), menu_selector(CapybaraPopup::onToggleTurboNoAdditive), 24);
+	addToggleRow(page, menu, 24.f, 104.f, "Скрыть кнопки в меню", Settings::hideMenuButtons.load(), menu_selector(CapybaraPopup::onToggleHideButtons), 22);
 
-	auto* resetSpr = ButtonSprite::create("Reset All Defaults", 126, true, "goldFont.fnt", "GJ_button_06.png", 20.f, 0.44f);
-	auto* resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CapybaraPopup::onResetDefaults));
+	auto* resetNode = createRuButton("Сбросить всё", 126.f, 22.f, "GJ_button_06.png", 10.f);
+	auto* resetBtn = CCMenuItemSpriteExtra::create(resetNode, this, menu_selector(CapybaraPopup::onResetDefaults));
 	resetBtn->setPosition({ 114.f, 70.f });
 	menu->addChild(resetBtn);
 
-	// Right column: 2.2 Shader Res + OBS Frame Pacer + Graphics Controls
+	// Right column: 5 direct FPS & visual quality controls
 	auto addCycleControl = [&](float y, char const* title, cocos2d::SEL_MenuHandler cb, CCLabelBMFont*& outValLabel, int infoTag) {
-		auto* lbl = CCLabelBMFont::create(title, "bigFont.fnt");
+		auto* lbl = createRuLabel(title, 9.8f, 138.f);
 		lbl->setAnchorPoint({ 0.f, 0.5f });
-		lbl->setPosition({ 234.f, y + 5.f });
-		lbl->setScale(0.31f);
+		lbl->setPosition({ 238.f, y + 6.f });
 		page->addChild(lbl);
 
-		outValLabel = CCLabelBMFont::create("", "chatFont.fnt");
+		outValLabel = createRuLabel("", 8.4f);
 		outValLabel->setAnchorPoint({ 0.f, 0.5f });
-		outValLabel->setPosition({ 234.f, y - 7.f });
-		outValLabel->setScale(0.41f);
-		outValLabel->setColor({ 175, 225, 255 });
+		outValLabel->setPosition({ 238.f, y - 6.f });
+		outValLabel->setColor({ 160, 232, 255 });
 		page->addChild(outValLabel);
 
-		auto* btnSpr = ButtonSprite::create("Change", 50, true, "goldFont.fnt", "GJ_button_04.png", 18.f, 0.42f);
-		auto* btn = CCMenuItemSpriteExtra::create(btnSpr, this, cb);
-		btn->setPosition({ 380.f, y });
+		auto* btnNode = createRuButton("Изм.", 46.f, 20.f, "GJ_button_04.png", 9.5f);
+		auto* btn = CCMenuItemSpriteExtra::create(btnNode, this, cb);
+		btn->setPosition({ 394.f, y });
 		menu->addChild(btn);
 
 		auto* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-		infoSpr->setScale(0.44f);
+		infoSpr->setScale(0.42f);
 		auto* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(CapybaraPopup::onInfoButton));
-		infoBtn->setPosition({ 418.f, y });
+		infoBtn->setPosition({ 428.f, y });
 		infoBtn->setTag(infoTag);
 		menu->addChild(infoBtn);
 	};
 
-	addCycleControl(204.f, "2.2 Shader Res", menu_selector(CapybaraPopup::onCycleShaderRes), m_shaderResLabel, 21);
-	addCycleControl(172.f, "OBS Frame Pacer", menu_selector(CapybaraPopup::onCycleObsPacer), m_obsPacerLabel, 18);
-	addCycleControl(140.f, "FidelityFX RCAS", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
-	addCycleControl(108.f, "Anisotropic Filter", menu_selector(CapybaraPopup::onCycleAniso), m_anisoLabel, 10);
-	addCycleControl(76.f,  "Particle Density", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
+	addCycleControl(208.f, "Масштаб рендера (FSR)", menu_selector(CapybaraPopup::onCycleRenderScale), m_renderScaleLabel, 25);
+	addCycleControl(175.f, "Шейдеры 2.2", menu_selector(CapybaraPopup::onCycleShaderRes), m_shaderResLabel, 21);
+	addCycleControl(142.f, "Стабилизатор FPS", menu_selector(CapybaraPopup::onCycleObsPacer), m_obsPacerLabel, 18);
+	addCycleControl(109.f, "Резкость (RCAS)", menu_selector(CapybaraPopup::onCycleRcas), m_rcasLabel, 9);
+	addCycleControl(76.f,  "Количество частиц", menu_selector(CapybaraPopup::onCycleParticleScale), m_particleScaleLabel, 11);
 
 	refreshGraphicsLabels();
 }
@@ -238,31 +340,30 @@ void CapybaraPopup::buildBenchmarkTab(CCNode* page) {
 	menu->setPosition({ 0.f, 0.f });
 	page->addChild(menu);
 
-	auto* stressSpr = ButtonSprite::create("Quick Stress Bench (A/B)", 175, true, "goldFont.fnt", "GJ_button_01.png", 26.f, 0.5f);
-	auto* stressBtn = CCMenuItemSpriteExtra::create(stressSpr, this, menu_selector(CapybaraPopup::onRunStressBench));
-	stressBtn->setPosition({ 124.f, 198.f });
+	auto* stressNode = createRuButton("Стресс-тест (ДО / ПОСЛЕ)", 192.f, 28.f, "GJ_button_01.png", 10.5f);
+	auto* stressBtn = CCMenuItemSpriteExtra::create(stressNode, this, menu_selector(CapybaraPopup::onRunStressBench));
+	stressBtn->setPosition({ 126.f, 202.f });
 	menu->addChild(stressBtn);
 
-	auto* levelSpr = ButtonSprite::create("Bench This Level (15s) [F10]", 185, true, "goldFont.fnt", "GJ_button_02.png", 26.f, 0.46f);
-	auto* levelBtn = CCMenuItemSpriteExtra::create(levelSpr, this, menu_selector(CapybaraPopup::onRunLevelBench));
-	levelBtn->setPosition({ 330.f, 198.f });
+	auto* levelNode = createRuButton("Тест уровня (15 сек)", 192.f, 28.f, "GJ_button_02.png", 10.5f);
+	auto* levelBtn = CCMenuItemSpriteExtra::create(levelNode, this, menu_selector(CapybaraPopup::onRunLevelBench));
+	levelBtn->setPosition({ 338.f, 202.f });
 	menu->addChild(levelBtn);
 
 	auto* reportBox = CCScale9Sprite::create("square02_small.png");
-	reportBox->setContentSize({ 404.f, 84.f });
-	reportBox->setPosition({ m_size.width * 0.5f, 132.f });
+	reportBox->setContentSize({ 410.f, 86.f });
+	reportBox->setPosition({ m_size.width * 0.5f, 134.f });
 	reportBox->setOpacity(135);
 	page->addChild(reportBox);
 
-	m_benchPreviewLabel = CCLabelBMFont::create(BenchmarkManager::get().lastReportShort().c_str(), "chatFont.fnt");
-	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 132.f });
-	m_benchPreviewLabel->setScale(0.49f);
+	m_benchPreviewLabel = createRuLabel(BenchmarkManager::get().lastReportShort().c_str(), 9.2f, 392.f);
+	m_benchPreviewLabel->setPosition({ m_size.width * 0.5f, 134.f });
 	m_benchPreviewLabel->setAlignment(kCCTextAlignmentCenter);
 	page->addChild(m_benchPreviewLabel);
 
-	auto* copySpr = ButtonSprite::create("Copy Full Report to Clipboard", 195, true, "goldFont.fnt", "GJ_button_04.png", 24.f, 0.48f);
-	auto* copyBtn = CCMenuItemSpriteExtra::create(copySpr, this, menu_selector(CapybaraPopup::onCopyBenchReport));
-	copyBtn->setPosition({ m_size.width * 0.5f, 72.f });
+	auto* copyNode = createRuButton("Скопировать полный отчет в буфер", 240.f, 25.f, "GJ_button_04.png", 10.5f);
+	auto* copyBtn = CCMenuItemSpriteExtra::create(copyNode, this, menu_selector(CapybaraPopup::onCopyBenchReport));
+	copyBtn->setPosition({ m_size.width * 0.5f, 70.f });
 	menu->addChild(copyBtn);
 }
 
@@ -276,47 +377,61 @@ void CapybaraPopup::addToggleRow(
 	SEL_MenuHandler toggleCb,
 	int infoTag
 ) {
-	auto* toggler = CCMenuItemToggler::createWithStandardSprites(this, toggleCb, 0.62f);
+	auto* toggler = CCMenuItemToggler::createWithStandardSprites(this, toggleCb, 0.58f);
 	toggler->setPosition({ x + 10.f, y });
 	toggler->toggle(initialVal);
 	menu->addChild(toggler);
 
-	auto* lbl = CCLabelBMFont::create(label, "bigFont.fnt");
+	auto* lbl = createRuLabel(label, 9.6f, 152.f);
 	lbl->setAnchorPoint({ 0.f, 0.5f });
-	lbl->setPosition({ x + 28.f, y });
-	lbl->setScale(0.33f);
+	lbl->setPosition({ x + 26.f, y });
 	parent->addChild(lbl);
 
 	auto* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-	infoSpr->setScale(0.46f);
+	infoSpr->setScale(0.42f);
 	auto* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(CapybaraPopup::onInfoButton));
-	infoBtn->setPosition({ x + 188.f, y });
+	infoBtn->setPosition({ x + 192.f, y });
 	infoBtn->setTag(infoTag);
 	menu->addChild(infoBtn);
 }
 
 void CapybaraPopup::refreshGraphicsLabels() {
+	if (m_renderScaleLabel) {
+		int v = Settings::renderScale.load(std::memory_order_relaxed);
+		if (v >= 100) m_renderScaleLabel->setString("100% (Родное)");
+		else if (v >= 85) m_renderScaleLabel->setString("85% (Качество)");
+		else if (v >= 75) m_renderScaleLabel->setString("75% (Баланс +FPS)");
+		else if (v >= 60) m_renderScaleLabel->setString("60% (Быстро ++FPS)");
+		else m_renderScaleLabel->setString("50% (Ультра +++FPS)");
+	}
 	if (m_shaderResLabel) {
 		int v = Settings::shaderResScale.load(std::memory_order_relaxed);
-		if (v == 0) m_shaderResLabel->setString("Vanilla (2608px)");
-		else if (v >= 100) m_shaderResLabel->setString("Native (0% Loss)");
-		else m_shaderResLabel->setString(fmt::format("{}% Fast Shaders", v).c_str());
+		if (v < 0) m_shaderResLabel->setString("Выкл (+++FPS)");
+		else if (v == 0) m_shaderResLabel->setString("Сток (2608px)");
+		else if (v >= 100) m_shaderResLabel->setString("Родное (0% потерь)");
+		else if (v >= 75) m_shaderResLabel->setString("75% (+FPS)");
+		else m_shaderResLabel->setString("50% (++FPS)");
 	}
 	if (m_obsPacerLabel) {
 		int v = Settings::obsFramePacerFps.load(std::memory_order_relaxed);
-		m_obsPacerLabel->setString(v == 0 ? "Off (Uncapped)" : fmt::format("{} FPS Smooth Lock", v).c_str());
+		m_obsPacerLabel->setString(v == 0 ? "Выкл (Без лимита)" : fmt::format("Ровные {} FPS", v).c_str());
 	}
 	if (m_rcasLabel) {
 		int v = Settings::rcasSharpening.load(std::memory_order_relaxed);
-		m_rcasLabel->setString(v == 0 ? "Off (Native)" : fmt::format("{}% Sharpening", v).c_str());
-	}
-	if (m_anisoLabel) {
-		int v = Settings::anisotropyLevel.load(std::memory_order_relaxed);
-		m_anisoLabel->setString(v <= 1 ? "Off (1x)" : fmt::format("{}x Hardware AF", v).c_str());
+		m_rcasLabel->setString(v == 0 ? "Выкл (Авто с FSR)" : fmt::format("Резкость {}%", v).c_str());
 	}
 	if (m_particleScaleLabel) {
 		int v = Settings::particleScale.load(std::memory_order_relaxed);
-		m_particleScaleLabel->setString(fmt::format("{}% ({})", v, v == 100 ? "Vanilla" : "Scaled").c_str());
+		if (v == 0) m_particleScaleLabel->setString("0% (Выкл +FPS)");
+		else m_particleScaleLabel->setString(fmt::format("{}% ({})", v, v == 100 ? "Сток" : "Меньше").c_str());
+	}
+}
+
+void CapybaraPopup::reopenCurrentTab() {
+	int tab = m_currentTab;
+	this->onClose(nullptr);
+	if (auto* popup = CapybaraPopup::create(tab)) {
+		popup->show();
 	}
 }
 
@@ -324,6 +439,65 @@ void CapybaraPopup::onTabBtn(CCObject* sender) {
 	if (sender) {
 		switchTab(sender->getTag());
 	}
+}
+
+void CapybaraPopup::onPresetAuto(CCObject*) {
+	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, false);
+	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
+	Settings::setInt("render-scale", Settings::renderScale, 100, 50, 100);
+	Settings::setInt("particle-scale", Settings::particleScale, 100, 0, 100);
+	reopenCurrentTab();
+
+	auto& hw = HardwareRouter::get();
+	std::string msg = fmt::format(
+		"Включен режим «Авто (0% LDM)»!\n\n"
+		"Профиль: {} ({} потоков, {})\n"
+		"Графика на 100% оригинальная,\n"
+		"работают только безопасные ускорения движка.",
+		hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
+	);
+	showRuInfoPopup("Режим: Авто (0% LDM)", msg);
+}
+
+void CapybaraPopup::onPresetSport(CCObject*) {
+	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
+	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, false);
+	Settings::setInt("render-scale", Settings::renderScale, 75, 50, 100);
+	Settings::setInt("shader-res-scale", Settings::shaderResScale, 50, -1, 100);
+	Settings::setInt("particle-scale", Settings::particleScale, 50, 0, 100);
+	Settings::setInt("rcas-sharpening", Settings::rcasSharpening, 25, 0, 100);
+	reopenCurrentTab();
+
+	showRuInfoPopup(
+		"Режим: Спорт (+FPS)",
+		"Отличный баланс для стабильных FPS!\n\n"
+		"• Масштаб рендера: 75% + резкость RCAS\n"
+		"• Шейдеры 2.2: 50% · Частицы: 50%\n"
+		"• Отключено свечение (Glow)\n"
+		"Блоки и геймплей остаются четкими!"
+	);
+}
+
+void CapybaraPopup::onPresetMaxFps(CCObject*) {
+	HardwareRouter::get().applyAutoTune();
+	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, true);
+	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, true);
+	Settings::setInt("render-scale", Settings::renderScale, 60, 50, 100);
+	Settings::setInt("shader-res-scale", Settings::shaderResScale, -1, -1, 100);
+	Settings::setInt("particle-scale", Settings::particleScale, 25, 0, 100);
+	Settings::setInt("rcas-sharpening", Settings::rcasSharpening, 25, 0, 100);
+	reopenCurrentTab();
+
+	showRuInfoPopup(
+		"Режим: МАКС FPS (+++)",
+		"Выжимаем максимум кадров из железа!\n\n"
+		"• Масштаб рендера: 60% + резкость RCAS\n"
+		"• Шейдеры 2.2: Выкл · Частицы: 25%\n"
+		"• Убрано свечение (Glow) и наложения\n"
+		"Для ровной линии FPS поставь Стабилизатор 60/90!"
+	);
 }
 
 void CapybaraPopup::onToggleGpuRing(CCObject* sender) {
@@ -366,19 +540,19 @@ void CapybaraPopup::onToggleParticleCull(CCObject* sender) {
 	Settings::setBool("particle-cull", Settings::particleCull, !t->isToggled());
 }
 
-void CapybaraPopup::onToggleSimd(CCObject* sender) {
-	auto* t = static_cast<CCMenuItemToggler*>(sender);
-	Settings::setBool("simd-particles", Settings::simdParticles, !t->isToggled());
-}
-
-void CapybaraPopup::onToggleBgDynamicFps(CCObject* sender) {
-	auto* t = static_cast<CCMenuItemToggler*>(sender);
-	Settings::setBool("bg-dynamic-fps", Settings::bgDynamicFps, !t->isToggled());
-}
-
 void CapybaraPopup::onToggleHideButtons(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("hide-menu-buttons", Settings::hideMenuButtons, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleTurboNoGlow(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("turbo-no-glow", Settings::turboNoGlow, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleTurboNoAdditive(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("turbo-no-additive", Settings::turboNoAdditive, !t->isToggled());
 }
 
 void CapybaraPopup::onToggleProfiler(CCObject* sender) {
@@ -393,14 +567,27 @@ void CapybaraPopup::onToggleCompact(CCObject* sender) {
 	Profiler::get().updateOverlayText();
 }
 
+void CapybaraPopup::onCycleRenderScale(CCObject*) {
+	int cur = Settings::renderScale.load(std::memory_order_relaxed);
+	int next = 100;
+	if (cur >= 100) next = 85;
+	else if (cur >= 85) next = 75;
+	else if (cur >= 75) next = 60;
+	else if (cur >= 60) next = 50;
+	else next = 100;
+	Settings::setInt("render-scale", Settings::renderScale, next, 50, 100);
+	refreshGraphicsLabels();
+}
+
 void CapybaraPopup::onCycleShaderRes(CCObject*) {
 	int cur = Settings::shaderResScale.load(std::memory_order_relaxed);
 	int next = 100;
-	if (cur == 0) next = 100;
-	else if (cur >= 100) next = 75;
+	if (cur >= 100) next = 75;
 	else if (cur >= 75) next = 50;
-	else next = 0;
-	Settings::setInt("shader-res-scale", Settings::shaderResScale, next, 0, 100);
+	else if (cur >= 50) next = -1;
+	else if (cur < 0) next = 0;
+	else next = 100;
+	Settings::setInt("shader-res-scale", Settings::shaderResScale, next, -1, 100);
 	refreshGraphicsLabels();
 }
 
@@ -408,7 +595,8 @@ void CapybaraPopup::onCycleObsPacer(CCObject*) {
 	int cur = Settings::obsFramePacerFps.load(std::memory_order_relaxed);
 	int next = 0;
 	if (cur == 0) next = 60;
-	else if (cur <= 60) next = 120;
+	else if (cur <= 60) next = 90;
+	else if (cur <= 90) next = 120;
 	else if (cur <= 120) next = 144;
 	else if (cur <= 144) next = 240;
 	else next = 0;
@@ -418,8 +606,8 @@ void CapybaraPopup::onCycleObsPacer(CCObject*) {
 
 void CapybaraPopup::onCycleParticleScale(CCObject*) {
 	int cur = Settings::particleScale.load(std::memory_order_relaxed);
-	int next = (cur <= 25) ? 100 : (cur - 25);
-	Settings::setInt("particle-scale", Settings::particleScale, next, 25, 100);
+	int next = (cur <= 0) ? 100 : (cur - 25);
+	Settings::setInt("particle-scale", Settings::particleScale, next, 0, 100);
 	refreshGraphicsLabels();
 }
 
@@ -430,41 +618,9 @@ void CapybaraPopup::onCycleRcas(CCObject*) {
 	refreshGraphicsLabels();
 }
 
-void CapybaraPopup::onCycleAniso(CCObject*) {
-	int cur = Settings::anisotropyLevel.load(std::memory_order_relaxed);
-	int next = 0;
-	if (cur <= 1) next = 4;
-	else if (cur <= 4) next = 8;
-	else if (cur <= 8) next = 16;
-	else next = 0;
-	Settings::setInt("anisotropy-level", Settings::anisotropyLevel, next, 0, 16);
-	refreshGraphicsLabels();
-}
-
-void CapybaraPopup::onAutoTune(CCObject*) {
-	HardwareRouter::get().applyAutoTune();
-	auto& hw = HardwareRouter::get();
-	int tab = m_currentTab;
-	this->onClose(nullptr);
-	if (auto* popup = CapybaraPopup::create(tab)) {
-		popup->show();
-	}
-	std::string msg = fmt::format(
-		"Applied optimal <cg>{}</c> profile!\n\n"
-		"GPU: <cy>{}</c>\n"
-		"CPU Workers: <cb>{}</c> | SIMD: <cg>{}</c>",
-		hw.tierName(), hw.gpuRenderer(), hw.recommendedWorkers(), SimdMath::simdName()
-	);
-	FLAlertLayer::create("Capybara Auto-Tune", msg, "Awesome!")->show();
-}
-
 void CapybaraPopup::onResetDefaults(CCObject*) {
 	Settings::resetDefaults();
-	int tab = m_currentTab;
-	this->onClose(nullptr);
-	if (auto* popup = CapybaraPopup::create(tab)) {
-		popup->show();
-	}
+	reopenCurrentTab();
 }
 
 void CapybaraPopup::onRunStressBench(CCObject*) {
@@ -483,86 +639,86 @@ void CapybaraPopup::onCopyBenchReport(CCObject*) {
 
 void CapybaraPopup::onInfoButton(CCObject* sender) {
 	int tag = sender ? sender->getTag() : 0;
-	const char* title = "Capybara";
-	const char* desc = "";
+	std::string title = "Capybara";
+	std::string desc = "";
 	switch (tag) {
 		case 1:
-			title = "GPU Persistent Ring Buffer";
-			desc = "Streams massively mutating batches and particle quads through a 48 MB triple-buffered <cg>OpenGL 4.4 Persistent Mapped</c> VRAM ring. Static UI/layers stay untouched in native VBOs (0 bytes/frame!).";
+			title = "GPU-буфер (без фризов)";
+			desc = "Передает геометрию в видеокарту через быстрый\nтройной кольцевой буфер (GL 4.4 / Orphan).\nУбирает микрофризы OpenGL.\nНе ухудшает графику!";
 			break;
 		case 4:
-			title = "Smart Particle Cull";
-			desc = "Skips CPU updates and GPU draws on sleeping, hidden, or zero-opacity particle emitters.";
+			title = "Очистка спящих частиц";
+			desc = "Пропускает расчеты и отрисовку невидимых\nили неактивных систем частиц.\nНе ухудшает графику!";
 			break;
 		case 5:
-			title = "Profiler & Frametime Graph";
-			desc = "Shows live <cg>FPS</c>, <cy>1% Low</c>, color-coded <cb>Frametime Graph</c>, and millisecond phase timings (including 2.2 Shaders). Press <cg>F8</c> anytime.";
+			title = "Счетчик и график FPS";
+			desc = "Показывает FPS, 1% Low, цветной график\nстабильности кадров и время каждой фазы.\nНа ПК включается клавишей F8.";
 			break;
 		case 6:
-			title = "Compact HUD Mode";
-			desc = "Minimal 2-line FPS + Draw Call overlay ideal for clean OBS showcase recordings.";
-			break;
-		case 7:
-			title = "AVX2 / SIMD Streaming Copy";
-			desc = "Uses runtime-detected <cg>AVX2 256-bit non-temporal stores</c> to stream vertex quads straight into VRAM without polluting CPU L1/L2 caches.";
+			title = "Компактный счетчик";
+			desc = "Минималистичный счетчик в 2 строчки —\nудобно для чистой записи видео и стримов.";
 			break;
 		case 9:
-			title = "AMD FidelityFX RCAS";
-			desc = "Contrast-Adaptive Sharpening GLSL 330 post-process pass. Keeps 1080p/1440p OBS recordings razor-sharp without halo ringing.";
-			break;
-		case 10:
-			title = "Anisotropic Filtering";
-			desc = "Applies hardware <cg>4x/8x/16x Anisotropic Filtering</c> to GD sprite textures for crisper rotated and scaled blocks.";
+			title = "Резкость (FidelityFX RCAS)";
+			desc = "Умная резкость без ореолов (алгоритм AMD).\nДелает картинку четкой даже при снижении\nмасштаба рендера (FSR) или сжатии видео.";
 			break;
 		case 11:
-			title = "Particle Density";
-			desc = "Optionally scales max particle counts on newly created emitters (<cg>100% = full vanilla visuals</c>).";
+			title = "Количество частиц";
+			desc = "Снижает число частиц (дым, искры, порталы).\n100% = оригинал.\n0% = полностью отключает частицы (+FPS)!";
 			break;
 		case 12:
-			title = "Parallel Batch Fast Transform";
-			desc = "Computes non-rotated visible leaf sprite quads <cg>in parallel across CPU WorkerPool cores</c> without virtual <cr>updateTransform()</c> overhead, and skips clean static sprites completely (100% bit-exact!).";
+			title = "Быстрые батчи";
+			desc = "Считает позиции спрайтов параллельно на ядрах\nCPU и пропускает неподвижные объекты.\n100% оригинальная картинка!";
 			break;
 		case 14:
-			title = "O(N log N) Stable Z-Sort";
-			desc = "Replaces Cocos2d-x quadratic <cr>O(N^2)</c> insertion sort in <cy>CCNode::sortAllChildren</c> with exact <cg>std::stable_sort</c> (ZOrder + OrderOfArrival).";
+			title = "Быстрая Z-сортировка";
+			desc = "Заменяет медленную сортировку Cocos2d-x O(N^2)\nна быструю O(N log N) std::stable_sort.\nУбирает подвисания при смене слоев.";
 			break;
 		case 15:
-			title = "GPU Instanced Particles";
-			desc = "Offloads particle quad expansion and rotation onto your GPU's <cg>OpenGL 3.3+ Vertex Shader</c> using <cy>glDrawArraysInstanced</c> (32 bytes/particle instead of 96 bytes!).";
+			title = "Частицы на GPU";
+			desc = "Переносит расчет поворота и вершин частиц\nпрямо на видеокарту (glDrawArraysInstanced).\nВ 3 раза меньше нагрузки на процессор!";
 			break;
 		case 16:
-			title = "CPU Multi-Thread Worker Pool";
-			desc = "Uses free CPU cores (up to 6 worker threads) to parallelize heavy batch transforms, dirty-scans, AVX2 VRAM copies, and GPU particle instance packing.";
-			break;
-		case 17:
-			title = "Background 30 FPS Idle";
-			desc = "Automatically lowers framerate to <cy>30 FPS</c> when the Geometry Dash window is unfocused (e.g. while configuring OBS). Disabled automatically during benchmarks.";
+			title = "Многопоточность CPU";
+			desc = "Задействует свободные ядра процессора\nдля обсчета тяжелых сцен и копирования данных.\n(На Android до 4 ядер, на ПК до 6 ядер).";
 			break;
 		case 18:
-			title = "OBS Smooth Frame Pacer";
-			desc = "Raises Windows timer resolution to <cg>1ms</c> and uses a hybrid sleep + spin-wait loop to lock frametimes (60/120/144/240 FPS) for buttery-smooth <cb>OBS</c> recordings with zero micro-judder.";
+			title = "Стабилизатор FPS";
+			desc = "Держит ровные интервалы между кадрами\n(60 / 90 / 120 / 144 / 240 FPS).\nЕсли FPS скачет 120->45, поставь 60 или 90\nдля идеально плавной и стабильной игры!";
 			break;
 		case 19:
-			title = "Dirty-Range Atlas Upload";
-			desc = "Tracks the exact modified quad index span <cy>[minIdx..maxIdx]</c> inside each batch and uploads <cg>only that tiny slice</c> instead of the entire 2 MB batch when <35% of sprites moved.";
+			title = "Частичная загрузка";
+			desc = "Отправляет в видеокарту только те спрайты,\nкоторые реально сдвинулись, вместо всего\nслоя целиком. Экономит память в разы!";
 			break;
 		case 20:
-			title = "HSV Color L1-Cache";
-			desc = "256-slot L1 cache + identity fast-path for <cy>GameToolbox::transformColor</c>. Eliminates thousands of redundant RGB<->HSV conversions per frame on Pulse & Area Tint levels (100% bit-exact!).";
+			title = "Кэш цветов (HSV)";
+			desc = "Запоминает повторяющиеся расчеты цветов\nна уровнях с пульсациями и Area Tint.\n100% точные цвета, меньше нагрузки на CPU!";
 			break;
 		case 21:
-			title = "2.2 ShaderLayer Resolution";
-			desc = "GD 2.2 natively renders shader triggers at <cr>2608x2608</c> on High. <cg>Native (100%)</c> caps it to your real screen resolution (<cg>0% quality loss</c>, ~30-60% less GPU shader load). Takes effect on next level enter.";
+			title = "Шейдеры 2.2";
+			desc = "Игра рендерит шейдеры 2.2 в огромные 2608x2608!\n• Родное = 0% потерь качества, но быстрее\n• 75% / 50% = сильно меньше нагрузки GPU\n• Выкл = максимум FPS на шейдерных уровнях!";
 			break;
 		case 22:
-			title = "Hide Menu Buttons";
-			desc = "Hides the circular Capybara icon from Main Menu, Options, and Pause menus for a 100% vanilla UI. You can still open Capybara anytime with <cg>F9</c>!";
+			title = "Скрыть кнопки в меню";
+			desc = "Убирает круглые иконки капибары из меню\n(на ПК окно всегда открывается по F9).\nПрименяется при переходе в другое меню.";
+			break;
+		case 23:
+			title = "Убрать свечение (+FPS)";
+			desc = "Мгновенно отключает 9 слоев свечения (Glow)\nвнутри уровня. Срезает нагрузку на видеокарту\nв 2-4 раза! Блоки и шипы остаются четкими.";
+			break;
+		case 24:
+			title = "Убрать наложения (++FPS)";
+			desc = "Отключает тяжелые полупрозрачные слои\n(Additive Blending) внутри уровня.\nДает огромный прирост FPS на монстр-уровнях!";
+			break;
+		case 25:
+			title = "Масштаб рендера (FSR)";
+			desc = "Рендерит уровень в сниженном разрешении\n(85/75/60/50%) и четко растягивает через RCAS.\nОгромный буст FPS и стабильности на 1.5K/2K\nэкранах! Меню всегда остается 100% четким.";
 			break;
 		default:
-			desc = "Capybara Full-Throttle Hybrid Performance, Graphics & OBS Suite.";
+			desc = "Capybara — оптимизация и графика для GD.";
 			break;
 	}
-	FLAlertLayer::create(title, desc, "OK")->show();
+	showRuInfoPopup(title, desc);
 }
 
 } // namespace capybara

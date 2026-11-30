@@ -78,7 +78,7 @@ private:
 	int m_levelObjects = 0;
 	std::vector<FrameSample> m_levelSamples;
 
-	std::string m_lastReportShort = "No benchmark run yet.\nPress F10 in a level or run Quick Stress Bench!";
+	std::string m_lastReportShort = "Тест еще не запускался.\nНажми «Стресс-тест (ДО / ПОСЛЕ)» выше!";
 	std::string m_lastReportFull;
 };
 

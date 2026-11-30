@@ -23,11 +23,16 @@ struct Settings {
 	inline static std::atomic<bool> bgDynamicFps{true};
 	inline static std::atomic<bool> hideMenuButtons{false};
 
-	inline static std::atomic<int> shaderResScale{100};
-	inline static std::atomic<int> obsFramePacerFps{0};
-	inline static std::atomic<int> particleScale{100};
-	inline static std::atomic<int> rcasSharpening{0};
-	inline static std::atomic<int> anisotropyLevel{8};
+	// Optional Turbo FPS visual trim toggles (ALL OFF by default -> 0% LDM out of the box!)
+	inline static std::atomic<bool> turboNoGlow{false};
+	inline static std::atomic<bool> turboNoAdditive{false};
+
+	inline static std::atomic<int> renderScale{100};      // 50..100 (100 = Native)
+	inline static std::atomic<int> shaderResScale{100};   // -1 = Disabled, 0 = Vanilla 2608px, 50/75/100 = Scaled/Native
+	inline static std::atomic<int> obsFramePacerFps{0};   // 0 = Off, 60/90/120/144/240
+	inline static std::atomic<int> particleScale{100};    // 0 = Off, 25/50/75/100
+	inline static std::atomic<int> rcasSharpening{0};     // 0..100
+	inline static std::atomic<int> anisotropyLevel{8};    // 0/4/8/16
 
 	// Temporary override used during automated A/B benchmark ("Stock OFF" pass)
 	inline static std::atomic<bool> forceStockMode{false};
@@ -65,6 +70,15 @@ struct Settings {
 	static bool useBgDynamicFps() {
 		return !forceStockMode.load(std::memory_order_relaxed) && bgDynamicFps.load(std::memory_order_relaxed);
 	}
+	static bool useTurboNoGlow() {
+		return !forceStockMode.load(std::memory_order_relaxed) && turboNoGlow.load(std::memory_order_relaxed);
+	}
+	static bool useTurboNoAdditive() {
+		return !forceStockMode.load(std::memory_order_relaxed) && turboNoAdditive.load(std::memory_order_relaxed);
+	}
+	static int effectiveRenderScale() {
+		return forceStockMode.load(std::memory_order_relaxed) ? 100 : renderScale.load(std::memory_order_relaxed);
+	}
 	static int effectiveShaderResScale() {
 		return forceStockMode.load(std::memory_order_relaxed) ? 0 : shaderResScale.load(std::memory_order_relaxed);
 	}
@@ -86,8 +100,14 @@ struct Settings {
 		simdParticles.store(mod->getSettingValue<bool>("simd-particles"), std::memory_order_relaxed);
 		bgDynamicFps.store(mod->getSettingValue<bool>("bg-dynamic-fps"), std::memory_order_relaxed);
 		hideMenuButtons.store(mod->getSettingValue<bool>("hide-menu-buttons"), std::memory_order_relaxed);
+		turboNoGlow.store(mod->getSettingValue<bool>("turbo-no-glow"), std::memory_order_relaxed);
+		turboNoAdditive.store(mod->getSettingValue<bool>("turbo-no-additive"), std::memory_order_relaxed);
+		renderScale.store(
+			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("render-scale"), 50, 100)),
+			std::memory_order_relaxed
+		);
 		shaderResScale.store(
-			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("shader-res-scale"), 0, 100)),
+			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("shader-res-scale"), -1, 100)),
 			std::memory_order_relaxed
 		);
 		obsFramePacerFps.store(
@@ -95,7 +115,7 @@ struct Settings {
 			std::memory_order_relaxed
 		);
 		particleScale.store(
-			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("particle-scale"), 25, 100)),
+			static_cast<int>(std::clamp<int64_t>(mod->getSettingValue<int64_t>("particle-scale"), 0, 100)),
 			std::memory_order_relaxed
 		);
 		rcasSharpening.store(
@@ -125,14 +145,19 @@ struct Settings {
 		geode::listenForSettingChanges<bool>("simd-particles", [](bool v) { simdParticles.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("bg-dynamic-fps", [](bool v) { bgDynamicFps.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("hide-menu-buttons", [](bool v) { hideMenuButtons.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("turbo-no-glow", [](bool v) { turboNoGlow.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("turbo-no-additive", [](bool v) { turboNoAdditive.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<int64_t>("render-scale", [](int64_t v) {
+			renderScale.store(static_cast<int>(std::clamp<int64_t>(v, 50, 100)), std::memory_order_relaxed);
+		});
 		geode::listenForSettingChanges<int64_t>("shader-res-scale", [](int64_t v) {
-			shaderResScale.store(static_cast<int>(std::clamp<int64_t>(v, 0, 100)), std::memory_order_relaxed);
+			shaderResScale.store(static_cast<int>(std::clamp<int64_t>(v, -1, 100)), std::memory_order_relaxed);
 		});
 		geode::listenForSettingChanges<int64_t>("obs-frame-pacer", [](int64_t v) {
 			obsFramePacerFps.store(static_cast<int>(std::clamp<int64_t>(v, 0, 240)), std::memory_order_relaxed);
 		});
 		geode::listenForSettingChanges<int64_t>("particle-scale", [](int64_t v) {
-			particleScale.store(static_cast<int>(std::clamp<int64_t>(v, 25, 100)), std::memory_order_relaxed);
+			particleScale.store(static_cast<int>(std::clamp<int64_t>(v, 0, 100)), std::memory_order_relaxed);
 		});
 		geode::listenForSettingChanges<int64_t>("rcas-sharpening", [](int64_t v) {
 			rcasSharpening.store(static_cast<int>(std::clamp<int64_t>(v, 0, 100)), std::memory_order_relaxed);
@@ -168,9 +193,12 @@ struct Settings {
 		setBool("simd-particles", simdParticles, true);
 		setBool("bg-dynamic-fps", bgDynamicFps, true);
 		setBool("hide-menu-buttons", hideMenuButtons, false);
-		setInt("shader-res-scale", shaderResScale, 100, 0, 100);
+		setBool("turbo-no-glow", turboNoGlow, false);
+		setBool("turbo-no-additive", turboNoAdditive, false);
+		setInt("render-scale", renderScale, 100, 50, 100);
+		setInt("shader-res-scale", shaderResScale, 100, -1, 100);
 		setInt("obs-frame-pacer", obsFramePacerFps, 0, 0, 240);
-		setInt("particle-scale", particleScale, 100, 25, 100);
+		setInt("particle-scale", particleScale, 100, 0, 100);
 		setInt("rcas-sharpening", rcasSharpening, 0, 0, 100);
 		setInt("anisotropy-level", anisotropyLevel, 8, 0, 16);
 	}

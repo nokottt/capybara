@@ -6,12 +6,14 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.7.0",
+	"version": "v0.8.0",
 	"developer": "nokottt",
-	"description": "Universal zero-LDM Full-Throttle Hybrid CPU+GPU optimizer, OBS Frame Pacer, graphics & benchmark suite for Geometry Dash: 2.2 ShaderLayer Native Res Fix, Dirty-Range Atlas Upload, Parallel 6-Core Fast Transforms, HSV Color L1-Cache, GL3.3+ GPU Instanced Particles, GL4.4 Persistent Ring + AVX2, FidelityFX RCAS, frametime graph (F8), UI (F9), and benchmarks (F10).",
+	"description": "Universal Win64 + Android64 Hybrid CPU+GPU optimizer, FSR Render Scaler, Turbo FPS Visual Trim, OBS Frame Pacer & benchmark suite for Geometry Dash.",
 	"resources": {
 		"files": [
-			"resources/capybara_icon.png"
+			"resources/capybara_icon.png",
+			"resources/capybara_ru.fnt",
+			"resources/capybara_ru.png"
 		]
 	},
 	"links": {
@@ -27,55 +29,55 @@
 		"profiler-overlay": {
 			"type": "bool",
 			"name": "Live Performance Profiler & Frametime Graph (F8)",
-			"description": "Show live FPS, 1% Low, Frametime Graph, Draw Calls, and per-phase millisecond timings in PlayLayer. Toggle anytime with F8.",
+			"description": "Show live FPS, 1% Low, Frametime Graph, Draw Calls, and per-phase millisecond timings in PlayLayer.",
 			"default": true
 		},
 		"profiler-compact": {
 			"type": "bool",
 			"name": "Compact Profiler Mode",
-			"description": "Show a minimal 2-line HUD (FPS, 1% Low, Draw Calls) ideal for clean OBS showcase recordings.",
+			"description": "Show a minimal 2-line HUD (FPS, 1% Low, Draw Calls) ideal for clean recordings.",
 			"default": false
 		},
 		"gpu-ring-buffer": {
 			"type": "bool",
-			"name": "GPU Persistent Ring Buffer (GL4.4)",
-			"description": "Streams actively changing batches and particle quads through a 48 MB triple-buffered persistent mapped VRAM ring (leaves static UI/batches untouched in native VBOs; auto-fallback on older GPUs).",
+			"name": "GPU Persistent Ring Buffer (GL4.4 / Orphan)",
+			"description": "Streams actively changing batches and particle quads through a 48 MB triple-buffered persistent mapped VRAM ring (auto-fallback to buffer orphaning on mobile/older GPUs).",
 			"default": true
 		},
 		"dirty-range-upload": {
 			"type": "bool",
 			"name": "Dirty-Range Atlas Upload",
-			"description": "Uploads only the exact modified quad index span [minIdx..maxIdx] instead of re-uploading the entire batch buffer when <35% of sprites changed.",
+			"description": "Uploads only the exact modified quad index span [minIdx..maxIdx] instead of re-uploading the entire batch buffer.",
 			"default": true
 		},
 		"gpu-instancing": {
 			"type": "bool",
-			"name": "GPU Instanced Particles (GL3.3+)",
-			"description": "Offloads particle quad expansion and rotation onto the GPU Vertex Shader using glDrawArraysInstanced (32 bytes/particle instead of 96 bytes).",
+			"name": "GPU Instanced Particles (GL3.3 / GLES3)",
+			"description": "Offloads particle quad expansion and rotation onto the GPU Vertex Shader using glDrawArraysInstanced.",
 			"default": true
 		},
 		"cpu-multithread": {
 			"type": "bool",
 			"name": "CPU Multi-Thread Worker Pool",
-			"description": "Distributes heavy batch dirty-scans, parallel leaf sprite transforms, AVX2 VRAM copies, and particle instance packing across free CPU cores.",
+			"description": "Distributes heavy batch transforms, dirty-scans, SIMD VRAM copies, and particle instance packing across free CPU cores.",
 			"default": true
 		},
 		"batch-fastdraw": {
 			"type": "bool",
-			"name": "Fast Batch Scan + Parallel Transform",
-			"description": "Computes simple leaf sprite transforms in parallel across CPU cores and skips virtual updateTransform() calls on clean static sprites inside large batches (>=64, skips fonts/UI).",
+			"name": "Parallel Batch Fast Transform",
+			"description": "Computes simple leaf sprite quads in parallel across CPU cores and skips virtual updateTransform() on clean static sprites.",
 			"default": true
 		},
 		"hsv-color-cache": {
 			"type": "bool",
 			"name": "HSV Color Transform L1-Cache",
-			"description": "Caches repeated GameToolbox::transformColor RGB<->HSV conversions (256-slot L1 cache + identity fast-path) for heavy pulse and Area Tint levels.",
+			"description": "256-slot L1 cache + identity fast-path for GameToolbox::transformColor RGB<->HSV conversions.",
 			"default": true
 		},
 		"fast-z-sort": {
 			"type": "bool",
 			"name": "O(N log N) Stable Z-Sort",
-			"description": "Replaces Cocos2d-x quadratic O(N^2) insertion sort in CCNode::sortAllChildren with exact O(N log N) std::stable_sort for >64 children.",
+			"description": "Replaces Cocos2d-x quadratic O(N^2) insertion sort with exact O(N log N) std::stable_sort for >64 children.",
 			"default": true
 		},
 		"batch-fastpath": {
@@ -92,44 +94,64 @@
 		},
 		"simd-particles": {
 			"type": "bool",
-			"name": "AVX2/SSE2 Streaming VRAM Copy",
-			"description": "Use runtime-dispatched AVX2 256-bit non-temporal stores to stream geometry straight to persistent VRAM without polluting CPU cache.",
+			"name": "AVX2 / ARM64 NEON Streaming Copy",
+			"description": "Uses runtime-detected AVX2 or ARM64 NEON SIMD vector copy loops for geometry buffers.",
 			"default": true
 		},
 		"bg-dynamic-fps": {
 			"type": "bool",
 			"name": "Background Idle Throttle (30 FPS)",
-			"description": "Automatically lowers FPS to 30 while the Geometry Dash window is unfocused (disabled during benchmarks).",
+			"description": "Automatically lowers FPS to 30 while the desktop window is unfocused.",
 			"default": true
 		},
 		"hide-menu-buttons": {
 			"type": "bool",
 			"name": "Hide Menu Buttons (F9 Only)",
-			"description": "Hide Capybara icon buttons from Main Menu, Options, and Pause menus (still accessible anytime via F9 or Geode mod settings).",
+			"description": "Hide Capybara circular icons from Main Menu, Options, and Pause menus.",
 			"default": false
+		},
+		"turbo-no-glow": {
+			"type": "bool",
+			"name": "Turbo FPS: Disable Glow Layers",
+			"description": "Optional visual trim: skips all 9 PlayLayer glow batch layers on the fly, cutting GPU overdraw by 2-4x on heavy levels.",
+			"default": false
+		},
+		"turbo-no-additive": {
+			"type": "bool",
+			"name": "Turbo FPS: Disable Additive Blending Layers",
+			"description": "Optional ultra visual trim: skips heavy additive blending decoration batches inside PlayLayer for maximum FPS & stability.",
+			"default": false
+		},
+		"render-scale": {
+			"type": "int",
+			"name": "FSR Render Resolution Scale (50-100%)",
+			"description": "Renders PlayLayer at lower internal resolution (50/60/75/85%) and upscales in a single pass with AMD FidelityFX RCAS sharpening (100% = native).",
+			"default": 100,
+			"min": 50,
+			"max": 100
 		},
 		"shader-res-scale": {
 			"type": "int",
-			"name": "2.2 ShaderLayer Resolution (0=Vanilla 2608px, 100=Native, 75/50)",
-			"description": "Caps GD 2.2 ShaderLayer internal render texture to your native screen resolution (100% = zero quality loss, ~30-60% less GPU shader fillrate; 75/50 for extra speed).",
+			"name": "2.2 ShaderLayer Resolution (-1=Off, 0=2608px, 50/75/100%)",
+			"description": "Controls GD 2.2 ShaderLayer render texture resolution (-1 disables shaders completely for max FPS; 100 = Native screen res).",
 			"default": 100,
-			"min": 0,
+			"min": -1,
 			"max": 100
 		},
 		"obs-frame-pacer": {
 			"type": "int",
-			"name": "OBS Smooth Frame Pacer (0=Off, 60/120/144/240)",
-			"description": "Enforces ultra-consistent frame intervals using a 1ms Windows timer + hybrid sleep/spin-wait for stutter-free OBS recordings.",
+			"name": "Smooth Frame Pacer (0=Off, 60/90/120/144/240)",
+			"description": "Locks frametime intervals tightly to eliminate FPS spikes and judder on 120Hz phones and OBS recordings.",
 			"default": 0,
 			"min": 0,
 			"max": 240
 		},
 		"particle-scale": {
 			"type": "int",
-			"name": "Particle Density (%)",
-			"description": "Scale maximum particle count on newly created particle systems (100% = full vanilla visuals).",
+			"name": "Particle Density (0-100%)",
+			"description": "Scale maximum particle count (0% = completely disable all particles for max FPS; 100% = full vanilla visuals).",
 			"default": 100,
-			"min": 25,
+			"min": 0,
 			"max": 100,
 			"control": {
 				"slider": true,
@@ -138,8 +160,8 @@
 		},
 		"rcas-sharpening": {
 			"type": "int",
-			"name": "FidelityFX RCAS Sharpening (%)",
-			"description": "AMD FidelityFX Contrast Adaptive Sharpening post-process pass (0% = Off, 25-100% = Crisp Showcase Sharpening).",
+			"name": "FidelityFX RCAS Sharpening (0-100%)",
+			"description": "AMD FidelityFX Contrast Adaptive Sharpening post-process pass (0% = Off, 25-100% = Crisp Sharpening).",
 			"default": 0,
 			"min": 0,
 			"max": 100,
@@ -151,7 +173,7 @@
 		"anisotropy-level": {
 			"type": "int",
 			"name": "Anisotropic Filtering (0/4/8/16x)",
-			"description": "Apply hardware anisotropic filtering to GD sprite textures for crisper rotated and scaled visuals.",
+			"description": "Apply hardware anisotropic filtering to GD sprite textures.",
 			"default": 8,
 			"min": 0,
 			"max": 16
