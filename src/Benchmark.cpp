@@ -250,7 +250,7 @@ protected:
 		auto& gl = GLAccelerator::get();
 		auto& hw = HardwareRouter::get();
 		std::string fullReport = fmt::format(
-			"=== Capybara v0.6.0 Full-Throttle Hybrid A/B Stress Benchmark ===\n"
+			"=== Capybara v0.6.1 Full-Throttle Hybrid A/B Stress Benchmark ===\n"
 			"GPU: {} | OpenGL: {}\n"
 			"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"
 			"Workload: 12k static + 8k moving + 12k zero-alpha sprites, 20x240 active + 36 idle particles\n\n"
@@ -453,7 +453,7 @@ void BenchmarkManager::finishLevelBenchmark() {
 	);
 
 	std::string fullReport = fmt::format(
-		"=== Capybara v0.6.0 Full-Throttle Hybrid Level Benchmark ===\n"
+		"=== Capybara v0.6.1 Full-Throttle Hybrid Level Benchmark ===\n"
 		"Level: {} (ID: {}, Objects: {})\n"
 		"GPU: {} | OpenGL: {}\n"
 		"Tier: {} | Backend: {} | Workers: {} | SIMD: {}\n"

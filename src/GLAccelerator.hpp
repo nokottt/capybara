@@ -53,6 +53,7 @@ private:
 		uint64_t lastDirtyFrame = 0;
 		uint32_t streak = 0;
 		uint32_t lastCapacity = 0;
+		GLuint lastVboId = 0;
 		bool nativeVboReady = false;
 	};
 	static constexpr size_t TRACK_SLOTS = 256;

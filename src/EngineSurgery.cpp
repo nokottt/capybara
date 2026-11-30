@@ -110,14 +110,17 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 	const unsigned int count = batch->m_pChildren->data->num;
 	ccV3F_C4B_T2F_Quad* atlasQuads = atlas->m_pQuads;
 	const unsigned int atlasCap = atlas->m_uCapacity;
+	// If atlas was ALREADY dirtied externally (e.g. updateColor / Pulse / insertQuad),
+	// never allow partial Dirty-Range upload (must upload full atlas via Ring Buffer!).
+	const bool wasDirtyBefore = atlas->m_bDirty;
 
 	uint32_t skipped = 0;
 	uint32_t fastTransformed = 0;
 	uint32_t minDirtyIdx = std::numeric_limits<uint32_t>::max();
 	uint32_t maxDirtyIdx = 0;
 
-	// For huge batches (>= 1024 sprites), run parallel dirty-scan + parallel fast leaf transforms across CPU WorkerPool!
-	if (count >= 1024u && Settings::useCpuMultiThread()) {
+	// For huge batches (>= 2048 sprites), run parallel dirty-scan + parallel fast leaf transforms across CPU WorkerPool!
+	if (count >= 2048u && Settings::useCpuMultiThread()) {
 		static constexpr size_t kMaxBuckets = 8;
 		struct WorkerBucket {
 			std::vector<uint32_t> fallbackIndices;
@@ -222,8 +225,8 @@ bool EngineSurgery::tryFastBatchDraw(CCSpriteBatchNode* batch) {
 		Profiler::get().addFastTransforms(fastTransformed);
 	}
 
-	// Pass exact modified quad index span to GLAccelerator for surgical Dirty-Range Upload!
-	if (minDirtyIdx <= maxDirtyIdx) {
+	// Pass exact modified quad index span ONLY when no external mutations (updateColor/insertQuad) occurred!
+	if (!wasDirtyBefore && minDirtyIdx <= maxDirtyIdx) {
 		GLAccelerator::get().setPendingDirtyRange(atlas, minDirtyIdx, maxDirtyIdx);
 	} else {
 		GLAccelerator::get().clearPendingDirtyRange();

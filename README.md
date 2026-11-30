@@ -9,7 +9,7 @@
 *Без урезания графики (0% LDM) · Без влияния на физику и хитбоксы · Авто-подстройка под любое железо*
 
 [![Build Status](https://github.com/nokottt/capybara/actions/workflows/build.yml/badge.svg)](https://github.com/nokottt/capybara/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-v0.6.0_Full_Hybrid-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
+[![Version](https://img.shields.io/badge/version-v0.6.1_Full_Hybrid-2ea043?style=flat-square)](https://github.com/nokottt/capybara/actions)
 [![Geometry Dash](https://img.shields.io/badge/Geometry_Dash-2.2091-1f6feb?style=flat-square)](https://store.steampowered.com/app/322170/Geometry_Dash/)
 [![Geode SDK](https://img.shields.io/badge/Geode_SDK-v6.1.0-a371f7?style=flat-square)](https://geode-sdk.org/)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#сборка-из-исходников)

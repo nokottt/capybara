@@ -178,9 +178,11 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboRead
 	const size_t hashIdx = ((key >> 4) ^ (key >> 12)) & (TRACK_SLOTS - 1u);
 	auto& entry = m_atlasTrack[hashIdx];
 
+	const GLuint curVboId = atlas->m_pBuffersVBO[0];
 	if (entry.ptr == key) {
-		if (entry.lastCapacity != atlas->m_uCapacity) {
+		if (entry.lastCapacity != atlas->m_uCapacity || entry.lastVboId != curVboId) {
 			entry.lastCapacity = atlas->m_uCapacity;
+			entry.lastVboId = curVboId;
 			entry.streak = 1u;
 			entry.nativeVboReady = true;
 			entry.lastDirtyFrame = m_frameCounter;
@@ -205,6 +207,7 @@ bool GLAccelerator::isDynamicAtlas(CCTextureAtlas* atlas, bool& outNativeVboRead
 	entry.lastDirtyFrame = m_frameCounter;
 	entry.streak = 1u;
 	entry.lastCapacity = atlas->m_uCapacity;
+	entry.lastVboId = curVboId;
 	entry.nativeVboReady = true; // First frame falls through to stock drawNumberOfQuads, which fills native VBO!
 	outNativeVboReady = false;
 	return false;

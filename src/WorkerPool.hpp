@@ -36,13 +36,14 @@ private:
 	std::atomic<bool> m_started{ false };
 	std::atomic<bool> m_stop{ false };
 
-	// Active job state (main thread waits until m_remaining == 0)
-	uint64_t m_generation = 0;
+	// Active job state (main thread waits until m_activeWorkers == 0)
+	std::atomic<uint64_t> m_generation{ 0 };
 	std::function<void(size_t, size_t, uint32_t)> const* m_currentFn = nullptr;
 	size_t m_totalCount = 0;
 	size_t m_chunkSize = 0;
 	std::atomic<size_t> m_nextChunk{ 0 };
 	std::atomic<uint32_t> m_activeWorkers{ 0 };
+	std::atomic<uint32_t> m_sleepingWorkers{ 0 };
 };
 
 } // namespace capybara

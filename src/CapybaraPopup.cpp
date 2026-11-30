@@ -92,7 +92,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} | {} | {}W {} | v0.6.0",
+		"{} | {} | {}W {} | v0.6.1",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");

@@ -37,7 +37,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.6.0 Full-Throttle Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.6.1 Full-Throttle Hybrid initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 // =====================================================================
