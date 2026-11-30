@@ -183,16 +183,17 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 	std::string fileStamp = formatWallTimeNow(true);
 	std::string safeName = sanitizeFilename(m_levelName);
 
-	std::error_code ec;
-	m_logDir = Mod::get()->getConfigDir() / "level_logs";
-	std::filesystem::create_directories(m_logDir, ec);
-	m_logPath = m_logDir / fmt::format("{}_{}_id{}.log", fileStamp, safeName, m_levelId);
+	auto dirPath = Mod::get()->getConfigDir() / "level_logs";
+	(void)geode::utils::file::createDirectoryAll(dirPath);
+	m_logDir = dirPath.string();
+	m_logFileName = fmt::format("{}_{}_id{}.log", fileStamp, safeName, m_levelId);
+	m_logPath = (dirPath / m_logFileName).string();
 
 	log::info(
 		"[Capybara] Auto-Telemetry started: '{}' (ID: {}, Objs: {}/{}, {}) -> {}",
 		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects,
 		Settings::isStockBypass() ? "STOCK" : "CAPYBARA",
-		m_logPath.filename().string()
+		m_logFileName
 	);
 }
 
@@ -523,26 +524,23 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	}
 
 	// Write individual per-level log + latest_level.log
-	std::error_code ec;
-	std::filesystem::create_directories(m_logDir, ec);
-	{
-		std::ofstream ofs(m_logPath, std::ios::trunc);
-		if (ofs.is_open()) {
-			ofs << out;
-		}
-	}
-	{
-		std::ofstream ofs(m_logDir / "latest_level.log", std::ios::trunc);
-		if (ofs.is_open()) {
-			ofs << out;
-		}
-	}
+	auto dirPath = Mod::get()->getConfigDir() / "level_logs";
+	(void)geode::utils::file::createDirectoryAll(dirPath);
+	(void)geode::utils::file::writeString(dirPath / m_logFileName, out);
+	(void)geode::utils::file::writeString(dirPath / "latest_level.log", out);
 	m_lastLogPath = m_logPath;
 
 	if (appendCsv) {
-		auto csvPath = m_logDir / "history.csv";
-		bool needHeader = !std::filesystem::exists(csvPath, ec) || std::filesystem::file_size(csvPath, ec) == 0;
-		std::ofstream csv(csvPath, std::ios::app);
+		auto csvPath = dirPath / "history.csv";
+		std::string csvStr = csvPath.string();
+		bool needHeader = true;
+		{
+			std::ifstream check(csvStr, std::ios::binary | std::ios::ate);
+			if (check.is_open() && check.tellg() > 0) {
+				needHeader = false;
+			}
+		}
+		std::ofstream csv(csvStr, std::ios::app);
 		if (csv.is_open()) {
 			if (needHeader) {
 				csv << "timestamp,level_name,level_id,objects,mode,render_scale,no_glow,no_add,shaders_cfg,particles_cfg,"
@@ -556,7 +554,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 				Settings::useTurboNoGlow() ? 1 : 0,
 				Settings::useTurboNoAdditive() ? 1 : 0,
 				Settings::effectiveShaderResScale(),
-				Settings::particleScale.load(std::memory_order_relaxed),
+				Settings::effectiveParticleScale(),
 				durationSec, m_maxPercent, m_frames,
 				avgFps, low1Fps, low01Fps, m_maxFrameMs,
 				avgDrawScene, avgUpd, avgVis, avgBatch, avgShaders, avgPartUpd + avgPartDraw, avgPost, avgSwap,
@@ -570,7 +568,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 			"[Capybara] Level Log SAVED ({}): '{}' {:.1f}s | Avg {:.1f} FPS | 1%Low {:.1f} | Max {:.1f}ms | Upd {:.2f} Vis {:.2f} Batch {:.2f} Shdr {:.2f} Post {:.2f} Swap {:.2f} | -> {}",
 			status, m_levelName, durationSec, avgFps, low1Fps, m_maxFrameMs,
 			avgUpd, avgVis, avgBatch, avgShaders, avgPost, avgSwap,
-			m_logPath.filename().string()
+			m_logFileName
 		);
 	}
 }

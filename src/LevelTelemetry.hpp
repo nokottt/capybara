@@ -4,7 +4,6 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -53,7 +52,7 @@ public:
 	void recordFrame(TelemetryFrame const& f);
 
 	bool isActive() const { return m_active; }
-	std::filesystem::path const& lastLogPath() const { return m_lastLogPath; }
+	std::string const& lastLogPath() const { return m_lastLogPath; }
 
 private:
 	LevelTelemetry() = default;
@@ -110,9 +109,10 @@ private:
 	int m_lastAttempts = 0;
 	float m_maxPercent = 0.0f;
 	std::string m_startTimestampStr;
-	std::filesystem::path m_logDir;
-	std::filesystem::path m_logPath;
-	std::filesystem::path m_lastLogPath;
+	std::string m_logDir;
+	std::string m_logFileName;
+	std::string m_logPath;
+	std::string m_lastLogPath;
 
 	// Session totals (excluding paused frames)
 	uint64_t m_frames = 0;
