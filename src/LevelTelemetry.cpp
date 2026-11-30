@@ -473,16 +473,23 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 
 	auto& hw = HardwareRouter::get();
 	int attemptsUsed = std::max(1, m_lastAttempts - m_startAttempts + 1);
+	bool gdSmoothFix = false;
+	bool gdForceSmoothFix = false;
+	if (auto* gm = GameManager::sharedState()) {
+		gdSmoothFix = gm->getGameVariable("0023");
+		gdForceSmoothFix = gm->getGameVariable("0101");
+	}
 
 	std::string out;
 	out.reserve(8192);
 
 	out += fmt::format(
-		"=== Capybara v0.9.1 Automatic Level Telemetry ===\n"
+		"=== Capybara v0.9.2 Automatic Level Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
 		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported, {} skipped by ForceLDM) | LDM: {}/{}\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"
 		"Device: {} | {} | {} threads | SIMD: {} | Tier: {} | Backend: {}\n"
+		"CPU & Timing: {} | GD SmoothFix: {}/{} | AntiSlowMo: {}\n"
 		"Settings: {}\n\n",
 		m_startTimestampStr, status, durationSec,
 		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects, m_skippedLdmObjects,
@@ -490,6 +497,9 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		m_maxPercent, attemptsUsed, m_practiceMode ? "YES" : "NO", m_frames, m_pausedFrames,
 		hw.gpuRenderer(), hw.glVersion(), hw.cpuThreads(), SimdMath::simdName(), hw.tierName(),
 		GLAccelerator::get().backendName(),
+		hw.currentCpuStatus(),
+		gdSmoothFix ? "ON" : "OFF", gdForceSmoothFix ? "ForceON" : "ForceOFF",
+		Settings::useAntiSlowMo() ? "ON" : "OFF",
 		buildSettingsSummary()
 	);
 

@@ -5,10 +5,17 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <fmt/format.h>
+#include <fstream>
 #include <thread>
+#include <vector>
 
 #ifdef GEODE_IS_ANDROID
 #include <EGL/egl.h>
+#include <sched.h>
+#include <unistd.h>
+#elif defined(GEODE_IS_WINDOWS)
+#include <windows.h>
 #endif
 
 using namespace geode::prelude;
@@ -139,6 +146,115 @@ void HardwareRouter::detectGL() {
 		"[Capybara] HardwareRouter: {} | Vendor: {} | GL {}.{} | {} CPU threads ({} workers) | SIMD: {} | Tier: {}",
 		m_gpuRenderer, m_gpuVendor, m_glMajor, m_glMinor, m_cpuThreads, m_recommendedWorkers, SimdMath::simdName(), tierName()
 	);
+
+	pinMainThreadToBigCores();
+}
+
+void HardwareRouter::pinMainThreadToBigCores() {
+	if (!Settings::useBigCorePin()) {
+#ifdef GEODE_IS_ANDROID
+		if (m_bigCoresPinned) {
+			long nCpus = sysconf(_SC_NPROCESSORS_CONF);
+			if (nCpus > 1 && nCpus <= 64) {
+				cpu_set_t allMask;
+				CPU_ZERO(&allMask);
+				for (long i = 0; i < nCpus; ++i) CPU_SET(static_cast<int>(i), &allMask);
+				sched_setaffinity(0, sizeof(cpu_set_t), &allMask);
+			}
+		}
+#elif defined(GEODE_IS_WINDOWS)
+		if (m_bigCoresPinned) {
+			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+		}
+#endif
+		m_bigCoresPinned = false;
+		m_bigCoresDesc = "disabled";
+		return;
+	}
+
+#ifdef GEODE_IS_ANDROID
+	long nCpus = sysconf(_SC_NPROCESSORS_CONF);
+	if (nCpus <= 1 || nCpus > 64) {
+		return;
+	}
+
+	std::vector<long> maxFreqs(static_cast<size_t>(nCpus), 0);
+	long globalMax = 0;
+	for (long i = 0; i < nCpus; ++i) {
+		char path[128];
+		std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", i);
+		std::ifstream f(path);
+		long khz = 0;
+		if (f.is_open() && (f >> khz) && khz > 0) {
+			maxFreqs[static_cast<size_t>(i)] = khz;
+			if (khz > globalMax) globalMax = khz;
+		}
+	}
+
+	if (globalMax <= 0) {
+		return;
+	}
+
+	// Keep ALL BIG + PRIME performance cores (>= 75% of max clock), banning tiny LITTLE cores (e.g. A520 2.0GHz)!
+	// On Snapdragon 8s Gen 3 (POCO F6): selects cpu3..cpu7 (4x A720 2.8GHz + 1x X4 3.0GHz), bans cpu0..cpu2!
+	const long threshold = (globalMax * 75) / 100;
+	cpu_set_t mask;
+	CPU_ZERO(&mask);
+	std::string list;
+	int selected = 0;
+	for (long i = 0; i < nCpus; ++i) {
+		if (maxFreqs[static_cast<size_t>(i)] >= threshold) {
+			CPU_SET(static_cast<int>(i), &mask);
+			if (!list.empty()) list += ",";
+			list += std::to_string(i);
+			selected++;
+		}
+	}
+
+	// Only pin if this really is a heterogeneous big.LITTLE SoC (selected < total) and we have at least 1 BIG core
+	if (selected > 0 && selected < nCpus) {
+		if (sched_setaffinity(0, sizeof(cpu_set_t), &mask) == 0) {
+			bool wasPinned = m_bigCoresPinned;
+			m_bigCoresPinned = true;
+			m_bigCoresDesc = list;
+			if (!wasPinned) {
+				log::info(
+					"[Capybara] Android BIG/PRIME Core Pinning ACTIVE: pinned GD render thread to cores [{}] (banned LITTLE cores < {} MHz)",
+					list, threshold / 1000
+				);
+			}
+		} else {
+			m_bigCoresDesc = "setaffinity-denied";
+		}
+	} else {
+		m_bigCoresDesc = "homogeneous";
+	}
+#elif defined(GEODE_IS_WINDOWS)
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+	m_bigCoresPinned = true;
+	m_bigCoresDesc = "ABOVE_NORMAL";
+#endif
+}
+
+std::string HardwareRouter::currentCpuStatus() const {
+#ifdef GEODE_IS_ANDROID
+	int cpu = sched_getcpu();
+	long curKhz = 0;
+	if (cpu >= 0) {
+		char path[128];
+		std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", cpu);
+		std::ifstream f(path);
+		if (f.is_open()) {
+			f >> curKhz;
+		}
+	}
+	return fmt::format(
+		"Core #{} @ {}MHz (Pin: {} [{}])",
+		cpu, curKhz / 1000, m_bigCoresPinned ? "ON" : "OFF", m_bigCoresDesc
+	);
+#else
+	return fmt::format("Priority: {}", m_bigCoresDesc);
+#endif
 }
 
 void HardwareRouter::applyAutoTune() {

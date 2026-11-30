@@ -21,6 +21,8 @@ struct Settings {
 	inline static std::atomic<bool> particleCull{true};
 	inline static std::atomic<bool> simdParticles{true};
 	inline static std::atomic<bool> bgDynamicFps{true};
+	inline static std::atomic<bool> antiSlowMo{true};
+	inline static std::atomic<bool> bigCorePin{true};
 	inline static std::atomic<bool> hideMenuButtons{false};
 
 	// Optional Turbo FPS visual trim toggles (ALL OFF by default -> 0% LDM out of the box!)
@@ -77,6 +79,12 @@ struct Settings {
 	static bool useBgDynamicFps() {
 		return !isStockBypass() && bgDynamicFps.load(std::memory_order_relaxed);
 	}
+	static bool useAntiSlowMo() {
+		return !isStockBypass() && antiSlowMo.load(std::memory_order_relaxed);
+	}
+	static bool useBigCorePin() {
+		return !isStockBypass() && bigCorePin.load(std::memory_order_relaxed);
+	}
 	static bool useTurboNoGlow() {
 		return !isStockBypass() && turboNoGlow.load(std::memory_order_relaxed);
 	}
@@ -121,6 +129,8 @@ struct Settings {
 		particleCull.store(mod->getSettingValue<bool>("particle-cull"), std::memory_order_relaxed);
 		simdParticles.store(mod->getSettingValue<bool>("simd-particles"), std::memory_order_relaxed);
 		bgDynamicFps.store(mod->getSettingValue<bool>("bg-dynamic-fps"), std::memory_order_relaxed);
+		antiSlowMo.store(mod->getSettingValue<bool>("anti-slowmo"), std::memory_order_relaxed);
+		bigCorePin.store(mod->getSettingValue<bool>("big-core-pin"), std::memory_order_relaxed);
 		hideMenuButtons.store(mod->getSettingValue<bool>("hide-menu-buttons"), std::memory_order_relaxed);
 		turboNoGlow.store(mod->getSettingValue<bool>("turbo-no-glow"), std::memory_order_relaxed);
 		turboNoAdditive.store(mod->getSettingValue<bool>("turbo-no-additive"), std::memory_order_relaxed);
@@ -178,6 +188,8 @@ struct Settings {
 		geode::listenForSettingChanges<bool>("particle-cull", [](bool v) { particleCull.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("simd-particles", [](bool v) { simdParticles.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("bg-dynamic-fps", [](bool v) { bgDynamicFps.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("anti-slowmo", [](bool v) { antiSlowMo.store(v, std::memory_order_relaxed); });
+		geode::listenForSettingChanges<bool>("big-core-pin", [](bool v) { bigCorePin.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("hide-menu-buttons", [](bool v) { hideMenuButtons.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("turbo-no-glow", [](bool v) { turboNoGlow.store(v, std::memory_order_relaxed); });
 		geode::listenForSettingChanges<bool>("turbo-no-additive", [](bool v) { turboNoAdditive.store(v, std::memory_order_relaxed); });
@@ -232,6 +244,8 @@ struct Settings {
 		setBool("particle-cull", particleCull, true);
 		setBool("simd-particles", simdParticles, true);
 		setBool("bg-dynamic-fps", bgDynamicFps, true);
+		setBool("anti-slowmo", antiSlowMo, true);
+		setBool("big-core-pin", bigCorePin, true);
 		setBool("hide-menu-buttons", hideMenuButtons, false);
 		setBool("turbo-no-glow", turboNoGlow, false);
 		setBool("turbo-no-additive", turboNoAdditive, false);

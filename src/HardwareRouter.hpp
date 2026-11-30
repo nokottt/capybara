@@ -21,6 +21,13 @@ public:
 	// Call once from an active OpenGL context
 	void detectGL();
 
+	// Pins GD's main render/update thread to BIG/PRIME cores on Android (bans slow LITTLE A520 cores!)
+	// or raises thread priority on Windows. Safe to re-call on PlayLayer entry.
+	void pinMainThreadToBigCores();
+
+	// Diagnostic helper for LevelTelemetry: e.g. "Core #7 @ 2803MHz (BIG mask: 3,4,5,6,7)"
+	std::string currentCpuStatus() const;
+
 	// Applies recommended defaults for the detected hardware tier
 	void applyAutoTune();
 
@@ -58,6 +65,8 @@ private:
 	std::string m_gpuRenderer = "Detecting...";
 	std::string m_gpuVendor = "Unknown";
 	std::string m_glVersion = "OpenGL";
+	std::string m_bigCoresDesc = "auto";
+	bool m_bigCoresPinned = false;
 };
 
 } // namespace capybara

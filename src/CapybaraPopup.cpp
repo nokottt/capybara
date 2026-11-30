@@ -195,7 +195,7 @@ bool CapybaraPopup::init(int initialTab) {
 		gpu = gpu.substr(0, 24) + "...";
 	}
 	std::string statusText = fmt::format(
-		"{} · {} · {} потоков {} · v0.9.1",
+		"{} · {} · {} потоков {} · v0.9.2",
 		gpu, hw.tierName(), hw.recommendedWorkers(), SimdMath::simdName()
 	);
 	auto* statusLbl = createRuLabel(statusText.c_str(), 9.5f, 420.f);
@@ -266,19 +266,21 @@ void CapybaraPopup::buildPerformanceTab(CCNode* page) {
 	b3->setPosition({ 372.f, 195.f });
 	menu->addChild(b3);
 
-	// 8 clean engine toggles (0% LDM!)
-	addToggleRow(page, menu, 24.f, 160.f, "GPU-буфер (без фризов)", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
-	addToggleRow(page, menu, 24.f, 134.f, "Частичная загрузка", Settings::dirtyRangeUpload.load(), menu_selector(CapybaraPopup::onToggleDirtyRange), 19);
-	addToggleRow(page, menu, 24.f, 108.f, "Частицы на GPU", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
-	addToggleRow(page, menu, 24.f, 82.f,  "Многопоточность CPU", Settings::cpuMultiThread.load(), menu_selector(CapybaraPopup::onToggleCpuMT), 16);
+	// 10 clean engine toggles (0% LDM!)
+	addToggleRow(page, menu, 24.f, 166.f, "Анти-СлоуМо (SmoothFix)", Settings::antiSlowMo.load(), menu_selector(CapybaraPopup::onToggleAntiSlowMo), 29);
+	addToggleRow(page, menu, 24.f, 144.f, "BIG-ядра CPU (приоритет)", Settings::bigCorePin.load(), menu_selector(CapybaraPopup::onToggleBigCorePin), 30);
+	addToggleRow(page, menu, 24.f, 122.f, "GPU-буфер (без фризов)", Settings::gpuRingBuffer.load(), menu_selector(CapybaraPopup::onToggleGpuRing), 1);
+	addToggleRow(page, menu, 24.f, 100.f, "Частичная загрузка", Settings::dirtyRangeUpload.load(), menu_selector(CapybaraPopup::onToggleDirtyRange), 19);
+	addToggleRow(page, menu, 24.f,  78.f, "Частицы на GPU", Settings::gpuInstancing.load(), menu_selector(CapybaraPopup::onToggleGpuInstancing), 15);
 
-	addToggleRow(page, menu, 238.f, 160.f, "Быстрые батчи", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
-	addToggleRow(page, menu, 238.f, 134.f, "Кэш цветов (HSV)", Settings::hsvColorCache.load(), menu_selector(CapybaraPopup::onToggleHsvCache), 20);
-	addToggleRow(page, menu, 238.f, 108.f, "Быстрая Z-сортировка", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
-	addToggleRow(page, menu, 238.f, 82.f,  "Очистка спящих частиц", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
+	addToggleRow(page, menu, 238.f, 166.f, "Быстрые батчи", Settings::batchFastDraw.load(), menu_selector(CapybaraPopup::onToggleBatchFastDraw), 12);
+	addToggleRow(page, menu, 238.f, 144.f, "Кэш цветов (HSV)", Settings::hsvColorCache.load(), menu_selector(CapybaraPopup::onToggleHsvCache), 20);
+	addToggleRow(page, menu, 238.f, 122.f, "Быстрая Z-сортировка", Settings::fastZSort.load(), menu_selector(CapybaraPopup::onToggleFastZSort), 14);
+	addToggleRow(page, menu, 238.f, 100.f, "Очистка спящих частиц", Settings::particleCull.load(), menu_selector(CapybaraPopup::onToggleParticleCull), 4);
+	addToggleRow(page, menu, 238.f,  78.f, "Многопоточность CPU", Settings::cpuMultiThread.load(), menu_selector(CapybaraPopup::onToggleCpuMT), 16);
 
-	auto* note = createRuLabel("Все 8 тумблеров выше НЕ ухудшают графику и НЕ трогают физику!", 8.8f, 420.f);
-	note->setPosition({ m_size.width * 0.5f, 60.f });
+	auto* note = createRuLabel("Все 10 тумблеров выше НЕ ухудшают графику и НЕ трогают физику!", 8.6f, 420.f);
+	note->setPosition({ m_size.width * 0.5f, 56.f });
 	note->setColor({ 165, 245, 195 });
 	page->addChild(note);
 }
@@ -571,6 +573,17 @@ void CapybaraPopup::onToggleParticleCull(CCObject* sender) {
 	Settings::setBool("particle-cull", Settings::particleCull, !t->isToggled());
 }
 
+void CapybaraPopup::onToggleAntiSlowMo(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("anti-slowmo", Settings::antiSlowMo, !t->isToggled());
+}
+
+void CapybaraPopup::onToggleBigCorePin(CCObject* sender) {
+	auto* t = static_cast<CCMenuItemToggler*>(sender);
+	Settings::setBool("big-core-pin", Settings::bigCorePin, !t->isToggled());
+	HardwareRouter::get().pinMainThreadToBigCores();
+}
+
 void CapybaraPopup::onToggleHideButtons(CCObject* sender) {
 	auto* t = static_cast<CCMenuItemToggler*>(sender);
 	Settings::setBool("hide-menu-buttons", Settings::hideMenuButtons, !t->isToggled());
@@ -771,6 +784,14 @@ void CapybaraPopup::onInfoButton(CCObject* sender) {
 		case 28:
 			title = "Без эффектов появления (+CPU)";
 			desc = "Включает DontFade и DontEnter при загрузке уровня.\nУбирает тяжелый обсчет плавного появления блоков\nпо краям экрана в updateVisibility! Геймплей и\nбоссфайты остаются на 100% читаемыми.";
+			break;
+		case 29:
+			title = "Анти-СлоуМо (откл. SmoothFix)";
+			desc = "Блокирует встроенный Smooth Fix в GD, который\nна 120 Гц экранах при любом падении FPS намеренно\nпереводит всю игру в замедление (слоу-мо)!\nРекомендуется держать всегда ВКЛ.";
+			break;
+		case 30:
+			title = "BIG-ядра CPU (приоритет)";
+			desc = "На Android привязывает поток GD строго к быстрым\nBIG/Prime ядрам (A720/X4), запрещая системе\nскидывать игру на слабые A520 ядра (в 2.5x медленнее)!\nНа ПК повышает приоритет потока игры.";
 			break;
 		default:
 			desc = "Capybara — оптимизация и графика для GD.";

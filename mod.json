@@ -6,7 +6,7 @@
 	},
 	"id": "nokottt.capybara",
 	"name": "Capybara",
-	"version": "v0.9.1",
+	"version": "v0.9.2",
 	"developer": "nokottt",
 	"description": "Universal Win64 + Android64 Hybrid CPU+GPU optimizer, FSR Render Scaler, Turbo FPS Visual Trim, OBS Frame Pacer & benchmark suite for Geometry Dash.",
 	"resources": {
@@ -133,6 +133,18 @@
 			"name": "Turbo CPU: Disable Edge Fade & Enter Effects",
 			"description": "Sets DontFade & DontEnter on level objects at load, cutting PlayLayer::updateVisibility CPU cost with 100% readable gameplay.",
 			"default": false
+		},
+		"anti-slowmo": {
+			"type": "bool",
+			"name": "Anti-SlowMo (Block GD Smooth Fix)",
+			"description": "Blocks Geometry Dash's Smooth Fix from intentionally slowing the game into slow-motion on lag transitions.",
+			"default": true
+		},
+		"big-core-pin": {
+			"type": "bool",
+			"name": "BIG/PRIME Core Pinning (Android / CPU Priority)",
+			"description": "Pins GD's render & update thread to fast BIG/PRIME cores on Android big.LITTLE SoCs (bans slow A520 LITTLE cores) and raises thread priority on Windows.",
+			"default": true
 		},
 		"render-scale": {
 			"type": "int",

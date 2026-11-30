@@ -40,7 +40,7 @@ $execute {
 	Settings::init();
 	SimdMath::detect();
 	FramePacer::get().init();
-	log::info("[Capybara] v0.9.1 Universal CPU+GPU Hybrid & Async Telemetry initialized (CPU SIMD: {}).", SimdMath::simdName());
+	log::info("[Capybara] v0.9.2 Universal BIG-Core Affinity & Anti-SlowMo initialized (CPU SIMD: {}).", SimdMath::simdName());
 }
 
 namespace {
@@ -253,6 +253,15 @@ class $modify(CapybaraEGLViewProtocol, CCEGLViewProtocol) {
 #endif
 
 class $modify(CapybaraDirector, CCDirector) {
+	void applySmoothFix() {
+		if (Settings::useAntiSlowMo()) {
+			// Block Geometry Dash's Smooth Fix from intentionally forcing slow-motion on lag transitions!
+			this->resetSmoothFixCounter();
+			return;
+		}
+		CCDirector::applySmoothFix();
+	}
+
 	void drawScene() {
 		Profiler::get().beginFrame();
 		HardwareRouter::get().detectGL();
@@ -462,8 +471,9 @@ class $modify(CapybaraPlayLayer, PlayLayer) {
 			m_level->m_lowDetailModeToggled = m_fields->origLdmToggled;
 			m_fields->forcedNativeLdm = false;
 		}
-		// Pre-warm all GPU/CPU hybrid pipelines before frame 1 to prevent initial stutters!
+		// Pre-warm all GPU/CPU hybrid pipelines & pin main thread to BIG/PRIME cores before frame 1!
 		HardwareRouter::get().detectGL();
+		HardwareRouter::get().pinMainThreadToBigCores();
 		GLAccelerator::get().ensureInitialized();
 		GpuInstancer::get().ensureInitialized();
 		GraphicsPipeline::get().ensureInitialized();

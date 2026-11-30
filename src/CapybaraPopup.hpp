@@ -52,6 +52,8 @@ private:
 	void onToggleHsvCache(cocos2d::CCObject* sender);
 	void onToggleFastZSort(cocos2d::CCObject* sender);
 	void onToggleParticleCull(cocos2d::CCObject* sender);
+	void onToggleAntiSlowMo(cocos2d::CCObject* sender);
+	void onToggleBigCorePin(cocos2d::CCObject* sender);
 	void onToggleHideButtons(cocos2d::CCObject* sender);
 	void onToggleTurboNoGlow(cocos2d::CCObject* sender);
 	void onToggleTurboNoAdditive(cocos2d::CCObject* sender);
