@@ -228,8 +228,41 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 	m_levelId = 0;
 	m_reportedObjects = 0;
 	m_loadedObjects = pl->m_objects ? static_cast<int>(pl->m_objects->count()) : 0;
+	m_loadedWithForceLdm = Settings::useTurboForceLdm();
 	m_levelHasLdm = false;
 	m_levelLdmEnabled = false;
+
+	// One-time level group audit at load (0.00ms gameplay cost!)
+	m_nonEmptyGroups = 0;
+	m_groupEntries = 0;
+	m_staticGroupEntries = 0;
+	m_optimizedGroupEntries = 0;
+	m_pureDecoGroupEntries = 0;
+	m_noTouchGroupEntries = 0;
+	m_startOptimizationFlag = pl->m_startOptimization;
+
+	for (auto* arr : pl->m_groups) {
+		if (!arr || !arr->data || arr->data->num == 0) continue;
+		m_nonEmptyGroups++;
+		const unsigned int n = arr->data->num;
+		m_groupEntries += n;
+		for (unsigned int i = 0; i < n; ++i) {
+			if (auto* obj = static_cast<GameObject*>(arr->data->arr[i])) {
+				if (obj->m_isNoTouch) m_noTouchGroupEntries++;
+				if ((obj->m_objectType == GameObjectType::Decoration || obj->m_isDecoration) &&
+				    !obj->m_hasGroupParent && !obj->m_isTrigger &&
+				    obj->m_classType != GameObjectClassType::Effect) {
+					m_pureDecoGroupEntries++;
+				}
+			}
+		}
+	}
+	for (auto* arr : pl->m_staticGroups) {
+		if (arr && arr->data) m_staticGroupEntries += arr->data->num;
+	}
+	for (auto* arr : pl->m_optimizedGroups) {
+		if (arr && arr->data) m_optimizedGroupEntries += arr->data->num;
+	}
 	m_practiceMode = pl->m_isPracticeMode;
 	m_startAttempts = pl->m_attempts;
 	m_lastAttempts = pl->m_attempts;
@@ -267,6 +300,10 @@ void LevelTelemetry::beginLevel(PlayLayer* pl) {
 	m_sumShadersMs = m_maxShadersMs = 0.0;
 
 	m_sumSubsteps = 0; m_maxSubsteps = 0;
+	m_sumMoveVisMs = m_sumMoveInterMs = 0.0;
+	m_sumRotVisMs = m_sumRotInterMs = 0.0;
+	m_sumXformVisMs = m_sumXformInterMs = 0.0;
+	m_sumVisMoveSteps = m_sumInterMoveSteps = 0;
 	m_sumDraws = 0; m_maxDraws = 0;
 	m_sumQuads = 0; m_maxQuads = 0;
 	m_sumCulledBatches = 0;
@@ -425,6 +462,14 @@ void LevelTelemetry::recordFrame(TelemetryFrame f) {
 
 	m_sumSubsteps += f.commandSubsteps;
 	if (f.commandSubsteps > m_maxSubsteps) m_maxSubsteps = f.commandSubsteps;
+	m_sumMoveVisMs += f.moveVisMs;
+	m_sumMoveInterMs += f.moveInterMs;
+	m_sumRotVisMs += f.rotVisMs;
+	m_sumRotInterMs += f.rotInterMs;
+	m_sumXformVisMs += f.xformVisMs;
+	m_sumXformInterMs += f.xformInterMs;
+	m_sumVisMoveSteps += f.visMoveSteps;
+	m_sumInterMoveSteps += f.interMoveSteps;
 	m_sumDraws += f.drawCalls;
 	if (f.drawCalls > m_maxDraws) m_maxDraws = f.drawCalls;
 	m_sumQuads += f.quadsDrawn;
@@ -643,9 +688,9 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 	out.reserve(14336);
 
 	out += fmt::format(
-		"=== Capybara v1.1.0 Modular X-Ray & Phone Health Telemetry ===\n"
+		"=== Capybara v1.1.2 Modular X-Ray & Phone Health Telemetry ===\n"
 		"Timestamp: {} | Status: {} | Duration: {:.1f}s\n"
-		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported) | LDM: {}/{}\n"
+		"Level: \"{}\" (ID: {}) | Objects: {} loaded ({} reported) | LDM: {}/{} (LoadedForceLDM: {})\n"
 		"Session: MaxProgress: {:.1f}% | Attempts: {} | Practice: {} | Frames: {} (+{} paused)\n"
 		"Device: {} | {} | {} threads | SIMD: {} | Tier: {} | Backend: {}\n"
 		"Phone Sensors: {}\n"
@@ -653,7 +698,7 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		"Settings: {}\n\n",
 		m_startTimestampStr, status, durationSec,
 		m_levelName, m_levelId, m_loadedObjects, m_reportedObjects,
-		m_levelHasLdm ? "avail" : "no", m_levelLdmEnabled ? "ON" : "OFF",
+		m_levelHasLdm ? "avail" : "no", m_levelLdmEnabled ? "ON" : "OFF", m_loadedWithForceLdm ? "ON" : "OFF",
 		m_maxPercent, attemptsUsed, m_practiceMode ? "YES" : "NO", m_frames, m_pausedFrames,
 		hw.gpuRenderer(), hw.glVersion(), hw.cpuThreads(), SimdMath::simdName(), hw.tierName(),
 		DesktopGLRingModule::get().backendName(),
@@ -756,6 +801,54 @@ void LevelTelemetry::writeReport(char const* status, bool appendCsv) {
 		avgSwap, m_maxSwapMs,
 		avgPacer, m_maxPacerMs,
 		avgWaitOs
+	);
+
+	const double avgMoveVis = m_sumMoveVisMs / dFrames;
+	const double avgMoveInter = m_sumMoveInterMs / dFrames;
+	const double avgRotVis = m_sumRotVisMs / dFrames;
+	const double avgRotInter = m_sumRotInterMs / dFrames;
+	const double avgXformVis = m_sumXformVisMs / dFrames;
+	const double avgXformInter = m_sumXformInterMs / dFrames;
+	const double avgMRTVis = avgMoveVis + avgRotVis + avgXformVis;
+	const double avgMRTInter = avgMoveInter + avgRotInter + avgXformInter;
+	const double interSharePct = (avgMRTVis + avgMRTInter > 0.001)
+		? (100.0 * avgMRTInter / (avgMRTVis + avgMRTInter)) : 0.0;
+
+	std::string spikeInterStr = "n/a";
+	if (!sortedSpikes.empty()) {
+		auto const& fr = sortedSpikes[0].frame;
+		double sVis = fr.moveVisMs + fr.rotVisMs + fr.xformVisMs;
+		double sInt = fr.moveInterMs + fr.rotInterMs + fr.xformInterMs;
+		double sPct = (sVis + sInt > 0.001) ? (100.0 * sInt / (sVis + sInt)) : 0.0;
+		spikeInterStr = fmt::format(
+			"Vis {:.2f}ms vs Inter {:.2f}ms ({:.0f}% on invisible substeps! Move {:.1f}/{:.1f}, Rot {:.1f}/{:.1f}, Xform {:.1f}/{:.1f}, Steps {}/{})",
+			sVis, sInt, sPct,
+			fr.moveVisMs, fr.moveInterMs, fr.rotVisMs, fr.rotInterMs, fr.xformVisMs, fr.xformInterMs,
+			fr.visMoveSteps, fr.interMoveSteps
+		);
+	}
+
+	out += fmt::format(
+		"--- 2B. SUBSTEP VISIBILITY & GROUP AUDIT (visibleFrame=true vs invisible intermediate) ---\n"
+		"  MoveSteps/frame : Vis {:.2f} | Inter {:.2f}\n"
+		"  Avg Move/Rot/Xf : Vis {:.2f}ms vs Inter {:.2f}ms ({:.0f}% on invisible substeps)\n"
+		"    |- MoveActions: Vis {:.2f}ms | Inter {:.2f}ms\n"
+		"    |- RotateAct  : Vis {:.2f}ms | Inter {:.2f}ms\n"
+		"    |- Transform  : Vis {:.2f}ms | Inter {:.2f}ms\n"
+		"  Worst Spike #1  : {}\n"
+		"  Group Layout    : {} groups | totalEntries={} | staticEntries={} | optimizedEntries={} | pureDeco={} ({:.0f}%) | noTouch={} | startOpt={}\n\n",
+		static_cast<double>(m_sumVisMoveSteps) / dFrames,
+		static_cast<double>(m_sumInterMoveSteps) / dFrames,
+		avgMRTVis, avgMRTInter, interSharePct,
+		avgMoveVis, avgMoveInter,
+		avgRotVis, avgRotInter,
+		avgXformVis, avgXformInter,
+		spikeInterStr,
+		m_nonEmptyGroups, m_groupEntries, m_staticGroupEntries, m_optimizedGroupEntries,
+		m_pureDecoGroupEntries,
+		m_groupEntries > 0 ? (100.0 * static_cast<double>(m_pureDecoGroupEntries) / static_cast<double>(m_groupEntries)) : 0.0,
+		m_noTouchGroupEntries,
+		m_startOptimizationFlag ? "ON" : "OFF"
 	);
 
 	out += fmt::format(

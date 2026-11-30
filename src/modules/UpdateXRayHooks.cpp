@@ -93,6 +93,7 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	}
 
 	void processMoveActionsStep(float dt, bool visibleFrame) {
+		Profiler::get().recordMoveStepCall(visibleFrame);
 		ScopedUpdatePhase phase(UpdatePhase::MoveStepOther);
 		GJBaseGameLayer::processMoveActionsStep(dt, visibleFrame);
 	}
@@ -108,6 +109,7 @@ class $modify(CapybaraBaseGameLayer, GJBaseGameLayer) {
 	}
 
 	void processTransformActions(bool visibleFrame) {
+		Profiler::get().setMoveStepVisible(visibleFrame);
 		ScopedUpdatePhase phase(UpdatePhase::TransformActions);
 		GJBaseGameLayer::processTransformActions(visibleFrame);
 	}

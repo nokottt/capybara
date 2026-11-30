@@ -48,6 +48,16 @@ struct FrameMetrics {
 	std::array<double, kUpdatePhaseCount> phaseMs{};
 	uint32_t commandSubsteps = 0;
 
+	// Substep visibility split (visibleFrame=true vs intermediate visibleFrame=false)
+	double moveVisMs = 0.0;
+	double moveInterMs = 0.0;
+	double rotVisMs = 0.0;
+	double rotInterMs = 0.0;
+	double xformVisMs = 0.0;
+	double xformInterMs = 0.0;
+	uint32_t visMoveSteps = 0;
+	uint32_t interMoveSteps = 0;
+
 	uint32_t drawCalls = 0;
 	uint32_t quadsDrawn = 0;
 	uint32_t culledBatches = 0;
@@ -81,6 +91,12 @@ public:
 	bool pushUpdatePhase(UpdatePhase phase);
 	void popUpdatePhase();
 	void incCommandSubstep() { m_cur.commandSubsteps++; }
+	void setMoveStepVisible(bool visibleFrame) { m_curMoveStepVisible = visibleFrame; }
+	void recordMoveStepCall(bool visibleFrame) {
+		m_curMoveStepVisible = visibleFrame;
+		if (visibleFrame) m_cur.visMoveSteps++;
+		else m_cur.interMoveSteps++;
+	}
 
 	void addDrawScene(double ms) { m_cur.drawSceneMs += ms; }
 	void addThreadCpu(double ms) { m_cur.threadCpuMs += ms; }
@@ -116,6 +132,7 @@ private:
 	static constexpr size_t MAX_PHASE_DEPTH = 16;
 	std::array<PhaseStackEntry, MAX_PHASE_DEPTH> m_phaseStack{};
 	size_t m_phaseDepth = 0;
+	bool m_curMoveStepVisible = true;
 
 	Clock::time_point m_frameStart{};
 	Clock::time_point m_lastHudUpdate{};

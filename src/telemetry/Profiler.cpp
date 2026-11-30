@@ -46,8 +46,15 @@ bool Profiler::pushUpdatePhase(UpdatePhase phase) {
 	}
 	auto now = Clock::now();
 	auto& parent = m_phaseStack[m_phaseDepth - 1];
-	m_cur.phaseMs[static_cast<size_t>(parent.phase)] +=
-		std::chrono::duration<double, std::milli>(now - parent.resumeTime).count();
+	const double dtMs = std::chrono::duration<double, std::milli>(now - parent.resumeTime).count();
+	m_cur.phaseMs[static_cast<size_t>(parent.phase)] += dtMs;
+	if (parent.phase == UpdatePhase::MoveActions) {
+		if (m_curMoveStepVisible) m_cur.moveVisMs += dtMs; else m_cur.moveInterMs += dtMs;
+	} else if (parent.phase == UpdatePhase::RotateActions) {
+		if (m_curMoveStepVisible) m_cur.rotVisMs += dtMs; else m_cur.rotInterMs += dtMs;
+	} else if (parent.phase == UpdatePhase::TransformActions) {
+		if (m_curMoveStepVisible) m_cur.xformVisMs += dtMs; else m_cur.xformInterMs += dtMs;
+	}
 	m_phaseStack[m_phaseDepth] = PhaseStackEntry{ phase, now };
 	m_phaseDepth++;
 	return true;
@@ -59,8 +66,15 @@ void Profiler::popUpdatePhase() {
 	}
 	auto now = Clock::now();
 	auto& top = m_phaseStack[m_phaseDepth - 1];
-	m_cur.phaseMs[static_cast<size_t>(top.phase)] +=
-		std::chrono::duration<double, std::milli>(now - top.resumeTime).count();
+	const double dtMs = std::chrono::duration<double, std::milli>(now - top.resumeTime).count();
+	m_cur.phaseMs[static_cast<size_t>(top.phase)] += dtMs;
+	if (top.phase == UpdatePhase::MoveActions) {
+		if (m_curMoveStepVisible) m_cur.moveVisMs += dtMs; else m_cur.moveInterMs += dtMs;
+	} else if (top.phase == UpdatePhase::RotateActions) {
+		if (m_curMoveStepVisible) m_cur.rotVisMs += dtMs; else m_cur.rotInterMs += dtMs;
+	} else if (top.phase == UpdatePhase::TransformActions) {
+		if (m_curMoveStepVisible) m_cur.xformVisMs += dtMs; else m_cur.xformInterMs += dtMs;
+	}
 	m_phaseDepth--;
 	m_phaseStack[m_phaseDepth - 1].resumeTime = now;
 }
@@ -130,6 +144,14 @@ void Profiler::beginFrame() {
 			tf.gameUpdateMs = m_cur.gameUpdateMs;
 			tf.phaseMs = m_cur.phaseMs;
 			tf.commandSubsteps = m_cur.commandSubsteps;
+			tf.moveVisMs = m_cur.moveVisMs;
+			tf.moveInterMs = m_cur.moveInterMs;
+			tf.rotVisMs = m_cur.rotVisMs;
+			tf.rotInterMs = m_cur.rotInterMs;
+			tf.xformVisMs = m_cur.xformVisMs;
+			tf.xformInterMs = m_cur.xformInterMs;
+			tf.visMoveSteps = m_cur.visMoveSteps;
+			tf.interMoveSteps = m_cur.interMoveSteps;
 			tf.batchDrawMs = m_cur.batchDrawMs;
 			tf.particleUpdateMs = m_cur.particleUpdateMs;
 			tf.particleDrawMs = m_cur.particleDrawMs;
@@ -145,6 +167,7 @@ void Profiler::beginFrame() {
 
 	m_cur = FrameMetrics{};
 	m_phaseDepth = 0;
+	m_curMoveStepVisible = true;
 }
 
 void Profiler::endFrame() {

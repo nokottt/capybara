@@ -24,6 +24,16 @@ struct TelemetryFrame {
 	std::array<double, kUpdatePhaseCount> phaseMs{};
 	uint32_t commandSubsteps = 0;
 
+	// Substep visibility split (visibleFrame=true vs intermediate false)
+	double moveVisMs = 0.0;
+	double moveInterMs = 0.0;
+	double rotVisMs = 0.0;
+	double rotInterMs = 0.0;
+	double xformVisMs = 0.0;
+	double xformInterMs = 0.0;
+	uint32_t visMoveSteps = 0;
+	uint32_t interMoveSteps = 0;
+
 	double batchDrawMs = 0.0;
 	double particleUpdateMs = 0.0;
 	double particleDrawMs = 0.0;
@@ -122,8 +132,18 @@ private:
 	int m_levelId = 0;
 	int m_reportedObjects = 0;
 	int m_loadedObjects = 0;
+	bool m_loadedWithForceLdm = false;
 	bool m_levelHasLdm = false;
 	bool m_levelLdmEnabled = false;
+
+	// One-time level group audit at setupHasCompleted() (0.00ms gameplay overhead!)
+	uint32_t m_nonEmptyGroups = 0;
+	uint32_t m_groupEntries = 0;
+	uint32_t m_staticGroupEntries = 0;
+	uint32_t m_optimizedGroupEntries = 0;
+	uint32_t m_pureDecoGroupEntries = 0;
+	uint32_t m_noTouchGroupEntries = 0;
+	bool m_startOptimizationFlag = false;
 	bool m_practiceMode = false;
 	int m_startAttempts = 0;
 	int m_lastAttempts = 0;
@@ -164,6 +184,10 @@ private:
 
 	// Counters & Phone Hardware Session Extremes
 	uint64_t m_sumSubsteps = 0; uint32_t m_maxSubsteps = 0;
+	double m_sumMoveVisMs = 0.0, m_sumMoveInterMs = 0.0;
+	double m_sumRotVisMs = 0.0, m_sumRotInterMs = 0.0;
+	double m_sumXformVisMs = 0.0, m_sumXformInterMs = 0.0;
+	uint64_t m_sumVisMoveSteps = 0, m_sumInterMoveSteps = 0;
 	uint64_t m_sumDraws = 0; uint32_t m_maxDraws = 0;
 	uint64_t m_sumQuads = 0; uint32_t m_maxQuads = 0;
 	uint64_t m_sumCulledBatches = 0;
